@@ -1,0 +1,318 @@
+{
+  "name": "Laporan Downtime Andon",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 7,15,23 * * *"
+            }
+          ]
+        }
+      },
+      "id": "d1",
+      "name": "Akhir Shift (07/15/23 WIB)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "downtime-report",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "id": "d2",
+      "name": "Webhook Laporan (manual)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        400
+      ],
+      "webhookId": "andon-downtime-report"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "r1",
+              "name": "telegramChatId",
+              "value": "GANTI_DENGAN_CHAT_ID",
+              "type": "string"
+            },
+            {
+              "id": "r2",
+              "name": "apiBase",
+              "value": "http://mock-api:3000",
+              "type": "string"
+            },
+            {
+              "id": "r3",
+              "name": "hours",
+              "value": "={{ Number($json.query?.hours ?? 8) }}",
+              "type": "number"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "d3",
+      "name": "Config Laporan",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        240,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.apiBase }}/andon",
+        "options": {}
+      },
+      "id": "d4",
+      "name": "Ambil Data Andon",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        480,
+        300
+      ],
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "const cfg = $('Config Laporan').first().json;\nconst hours = cfg.hours || 8;\nconst now = Date.now();\nconst from = now - hours * 3600 * 1000;\n\nconst andons = $input.all().map(i => i.json).filter(a => a && a.id && new Date(a.createdAt).getTime() >= from);\n\nconst fmt = (ms) => new Date(ms).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false });\nconst mnt = (ms) => (ms / 60000).toFixed(1);\n\nconst rows = andons.map(a => {\n  const start = new Date(a.createdAt).getTime();\n  const end = a.closedAt ? new Date(a.closedAt).getTime() : now;\n  return { ...a, durMs: end - start };\n});\n\nconst closed = rows.filter(r => r.status === 'closed');\nconst open = rows.filter(r => r.status !== 'closed');\nconst totalMs = rows.reduce((s, r) => s + r.durMs, 0);\nconst mttrMs = closed.length ? closed.reduce((s, r) => s + r.durMs, 0) / closed.length : 0;\n\nconst group = (key) => {\n  const m = {};\n  for (const r of rows) {\n    const k = r[key] || '-';\n    m[k] = m[k] || { name: k, count: 0, ms: 0 };\n    m[k].count++;\n    m[k].ms += r.durMs;\n  }\n  return Object.values(m).sort((a, b) => b.ms - a.ms);\n};\nconst perLine = group('line');\nconst allProblems = group('problem');\nconst perProblem = allProblems.slice(0, 3);\n\nlet text = `📊 LAPORAN DOWNTIME ANDON\\nPeriode: ${fmt(from)} – ${fmt(now)} WIB (${hours} jam)\\n\\n`;\nif (!rows.length) {\n  text += '✅ Tidak ada andon pada periode ini.';\n} else {\n  text += `Total andon: ${rows.length} (closed ${closed.length}, open ${open.length})\\n`;\n  text += `Total downtime: ${mnt(totalMs)} menit\\n`;\n  text += `Rata-rata waktu penanganan (MTTR): ${closed.length ? mnt(mttrMs) + ' menit' : '-'}\\n\\n`;\n  text += '🏭 Downtime per line:\\n' + perLine.map(l => `• ${l.name}: ${l.count}x, ${mnt(l.ms)} menit`).join('\\n') + '\\n\\n';\n  text += '⚠️ Top masalah:\\n' + perProblem.map((p, i) => `${i + 1}. ${p.name} (${p.count}x, ${mnt(p.ms)} menit)`).join('\\n');\n  if (open.length) {\n    text += '\\n\\n🔴 Masih open:\\n' + open.map(o => `• ${o.id} – ${o.line} / ${o.station} (${mnt(o.durMs)} menit)`).join('\\n');\n  }\n}\n\nreturn [{ json: { text, totalAndon: rows.length, closed: closed.length, open: open.length, totalDowntimeMin: Number(mnt(totalMs)), mttrMin: Number(mnt(mttrMs)), perLine, perProblem, allProblems } }];"
+      },
+      "id": "d5",
+      "name": "Hitung Downtime",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Kamu adalah analis produksi di pabrik manufaktur. Berikut data downtime Andon satu periode (JSON):\n\n{{ JSON.stringify({ periodeJam: $('Config Laporan').first().json.hours, totalAndon: $json.totalAndon, closed: $json.closed, open: $json.open, totalDowntimeMenit: $json.totalDowntimeMin, mttrMenit: $json.mttrMin, perLine: $json.perLine.map(l => ({ line: l.name, jumlah: l.count, menit: +(l.ms/60000).toFixed(1) })), kategori4M: $json.fourM.map(f => ({ kategori: f.kategori, menit: f.menit, persen: f.persen, masalah: f.masalah })), semuaMasalah: $json.allProblems.map(p => ({ masalah: p.name, jumlah: p.count, menit: +(p.ms/60000).toFixed(1) })) }) }}\n\nTulis analisis singkat dalam Bahasa Indonesia untuk Supervisor/Manager produksi, maksimal 5 poin bullet (pakai tanda •), satu poin per baris tanpa baris kosong di antaranya, tiap poin maksimal 2 kalimat, tanpa markdown tebal/heading:\n• Temuan utama (line/masalah penyumbang downtime terbesar, sebutkan persentasenya)\n• Sebutkan kategori 4M dominan beserta persentasenya, ambil angka dari kategori4M apa adanya (sudah dihitung sistem, JANGAN hitung ulang)\n• Andon yang masih open dan risikonya\n• 1-2 rekomendasi tindakan konkret untuk shift berikutnya\nJika tidak ada andon, cukup tulis satu kalimat bahwa produksi berjalan lancar.",
+        "hasOutputParser": false
+      },
+      "id": "d7",
+      "name": "Analisis AI (Gemini)",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.4,
+      "position": [
+        1440,
+        300
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemini-3.1-flash-lite",
+        "options": {
+          "temperature": 0.3,
+          "maxOutputTokens": 800
+        }
+      },
+      "id": "d8",
+      "name": "Gemini Chat Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1,
+      "position": [
+        1440,
+        520
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Config Laporan').first().json.telegramChatId }}",
+        "text": "={{ $('Hitung 4M').first().json.text }}{{ $json.text ? '\\n\\n🤖 ANALISIS AI:\\n' + $json.text.trim().replace(/\\n\\s*\\n/g, '\\n') : '' }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "id": "d6",
+      "name": "Telegram Laporan",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1700,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Klasifikasikan setiap masalah produksi berikut ke salah satu kategori 4M: Machine, Material, Method, Man.\nDefinisi: Machine = kerusakan/alarm mesin, robot, tool, die, sensor, utilitas (udara, listrik); Material = part/material habis, telat, atau cacat dari supplier; Method = setting, parameter, prosedur, SOP, kebersihan area kerja; Man = kesalahan atau ketidakhadiran operator.\n\nDaftar masalah:\n{{ JSON.stringify($json.allProblems.map(p => p.name)) }}\n\nBalas HANYA JSON objek tanpa penjelasan, kunci = teks masalah persis seperti di daftar, nilai = kategori. Contoh: {\"Robot alarm\": \"Machine\"}",
+        "hasOutputParser": false
+      },
+      "id": "d9",
+      "name": "Klasifikasi 4M (Gemini)",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.4,
+      "position": [
+        960,
+        300
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemini-3.1-flash-lite",
+        "options": {
+          "temperature": 0,
+          "maxOutputTokens": 500
+        }
+      },
+      "id": "d10",
+      "name": "Gemini Model (Klasifikasi)",
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1,
+      "position": [
+        960,
+        520
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const base = $('Hitung Downtime').first().json;\nlet map = {};\ntry {\n  const raw = String($input.first().json.text || '');\n  map = JSON.parse(raw.slice(raw.indexOf('{'), raw.lastIndexOf('}') + 1));\n} catch (e) { map = {}; }\n\nconst valid = ['Machine', 'Material', 'Method', 'Man'];\nconst cats = {};\nfor (const p of base.allProblems || []) {\n  let c = map[p.name];\n  if (!valid.includes(c)) c = 'Lainnya';\n  cats[c] = cats[c] || { ms: 0, items: [] };\n  cats[c].ms += p.ms;\n  cats[c].items.push(p.name);\n}\nconst ok = Object.keys(map).length > 0;\nconst fourM = ok\n  ? Object.entries(cats).sort((a, b) => b[1].ms - a[1].ms)\n      .map(([k, v]) => ({ kategori: k, menit: +(v.ms / 60000).toFixed(1), persen: base.totalDowntimeMin ? +((v.ms / 60000) / base.totalDowntimeMin * 100).toFixed(0) : 0, masalah: v.items }))\n  : [];\n\nlet text = base.text;\nif (fourM.length) {\n  text += '\\n\\n🧩 Kategori 4M:\\n' + fourM.map(f => `• ${f.kategori}: ${f.menit} menit (${f.persen}%) – ${f.masalah.join(', ')}`).join('\\n');\n}\nreturn [{ json: { ...base, text, fourM } }];"
+      },
+      "id": "d11",
+      "name": "Hitung 4M",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        300
+      ]
+    }
+  ],
+  "connections": {
+    "Akhir Shift (07/15/23 WIB)": {
+      "main": [
+        [
+          {
+            "node": "Config Laporan",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook Laporan (manual)": {
+      "main": [
+        [
+          {
+            "node": "Config Laporan",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config Laporan": {
+      "main": [
+        [
+          {
+            "node": "Ambil Data Andon",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ambil Data Andon": {
+      "main": [
+        [
+          {
+            "node": "Hitung Downtime",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Hitung Downtime": {
+      "main": [
+        [
+          {
+            "node": "Klasifikasi 4M (Gemini)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Analisis AI (Gemini)": {
+      "main": [
+        [
+          {
+            "node": "Telegram Laporan",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Analisis AI (Gemini)",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Klasifikasi 4M (Gemini)": {
+      "main": [
+        [
+          {
+            "node": "Hitung 4M",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Hitung 4M": {
+      "main": [
+        [
+          {
+            "node": "Analisis AI (Gemini)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini Model (Klasifikasi)": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Klasifikasi 4M (Gemini)",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Jakarta"
+  },
+  "pinData": {}
+}

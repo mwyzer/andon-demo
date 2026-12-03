@@ -1,0 +1,201 @@
+{
+  "name": "Andon Call & Eskalasi Berjenjang",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "andon",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "a1",
+      "name": "Webhook Andon",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [0, 300],
+      "webhookId": "andon-demo"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            { "id": "c1", "name": "telegramChatId", "value": "GANTI_DENGAN_CHAT_ID", "type": "string" },
+            { "id": "c2", "name": "apiBase", "value": "http://mock-api:3000", "type": "string" },
+            { "id": "c3", "name": "line", "value": "={{ $json.body.line }}", "type": "string" },
+            { "id": "c4", "name": "station", "value": "={{ $json.body.station }}", "type": "string" },
+            { "id": "c5", "name": "problem", "value": "={{ $json.body.problem }}", "type": "string" },
+            { "id": "c6", "name": "operator", "value": "={{ $json.body.operator }}", "type": "string" }
+          ]
+        },
+        "options": {}
+      },
+      "id": "a2",
+      "name": "Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [220, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config').item.json.apiBase }}/andon",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ line: $json.line, station: $json.station, problem: $json.problem, operator: $json.operator }) }}",
+        "options": {}
+      },
+      "id": "a3",
+      "name": "Simpan Andon (API)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [440, 300]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Config').item.json.telegramChatId }}",
+        "text": "=🟡 ANDON L1 — Team Leader\nID: {{ $json.id }}\nLine: {{ $json.line }} / Station: {{ $json.station }}\nMasalah: {{ $json.problem }}\nOperator: {{ $json.operator }}\nWaktu: {{ DateTime.fromISO($json.createdAt).setZone('Asia/Jakarta').toFormat('dd-MM-yyyy HH:mm:ss') }} WIB",
+        "additionalFields": { "appendAttribution": false }
+      },
+      "id": "a4",
+      "name": "Telegram L1 Leader",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [660, 300]
+    },
+    {
+      "parameters": { "amount": 1, "unit": "minutes" },
+      "id": "a5",
+      "name": "Tunggu 1 menit (L1)",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [880, 300],
+      "webhookId": "andon-wait-1"
+    },
+    {
+      "parameters": {
+        "url": "={{ $('Config').item.json.apiBase }}/andon/{{ $('Simpan Andon (API)').item.json.id }}",
+        "options": {}
+      },
+      "id": "a6",
+      "name": "Cek Status 1",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1100, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "typeValidation": "strict" },
+          "conditions": [
+            { "id": "i1", "leftValue": "={{ $json.status }}", "rightValue": "open", "operator": { "type": "string", "operation": "equals" } }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "a7",
+      "name": "Masih Open? (1)",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1320, 300]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Config').item.json.telegramChatId }}",
+        "text": "=🟠 ESKALASI L2 — Supervisor\nAndon {{ $json.id }} belum ditangani > 1 menit!\nLine: {{ $json.line }} / Station: {{ $json.station }}\nMasalah: {{ $json.problem }}",
+        "additionalFields": { "appendAttribution": false }
+      },
+      "id": "a8",
+      "name": "Telegram L2 Supervisor",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [1540, 200]
+    },
+    {
+      "parameters": { "amount": 1, "unit": "minutes" },
+      "id": "a9",
+      "name": "Tunggu 1 menit (L2)",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [1760, 200],
+      "webhookId": "andon-wait-2"
+    },
+    {
+      "parameters": {
+        "url": "={{ $('Config').item.json.apiBase }}/andon/{{ $('Simpan Andon (API)').item.json.id }}",
+        "options": {}
+      },
+      "id": "a10",
+      "name": "Cek Status 2",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1980, 200]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "typeValidation": "strict" },
+          "conditions": [
+            { "id": "i2", "leftValue": "={{ $json.status }}", "rightValue": "open", "operator": { "type": "string", "operation": "equals" } }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "a11",
+      "name": "Masih Open? (2)",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [2200, 200]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Config').item.json.telegramChatId }}",
+        "text": "=🔴 ESKALASI L3 — Manager Produksi\nAndon {{ $json.id }} belum ditangani > 2 menit! Line berisiko stop.\nLine: {{ $json.line }} / Station: {{ $json.station }}\nMasalah: {{ $json.problem }}",
+        "additionalFields": { "appendAttribution": false }
+      },
+      "id": "a12",
+      "name": "Telegram L3 Manager",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [2420, 100]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Config').item.json.telegramChatId }}",
+        "text": "=✅ Andon {{ $json.id }} CLOSED oleh {{ $json.handledBy }}\nCatatan: {{ $json.note }}",
+        "additionalFields": { "appendAttribution": false }
+      },
+      "id": "a13",
+      "name": "Telegram Selesai",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [2420, 420]
+    }
+  ],
+  "connections": {
+    "Webhook Andon": { "main": [[{ "node": "Config", "type": "main", "index": 0 }]] },
+    "Config": { "main": [[{ "node": "Simpan Andon (API)", "type": "main", "index": 0 }]] },
+    "Simpan Andon (API)": { "main": [[{ "node": "Telegram L1 Leader", "type": "main", "index": 0 }]] },
+    "Telegram L1 Leader": { "main": [[{ "node": "Tunggu 1 menit (L1)", "type": "main", "index": 0 }]] },
+    "Tunggu 1 menit (L1)": { "main": [[{ "node": "Cek Status 1", "type": "main", "index": 0 }]] },
+    "Cek Status 1": { "main": [[{ "node": "Masih Open? (1)", "type": "main", "index": 0 }]] },
+    "Masih Open? (1)": {
+      "main": [
+        [{ "node": "Telegram L2 Supervisor", "type": "main", "index": 0 }],
+        [{ "node": "Telegram Selesai", "type": "main", "index": 0 }]
+      ]
+    },
+    "Telegram L2 Supervisor": { "main": [[{ "node": "Tunggu 1 menit (L2)", "type": "main", "index": 0 }]] },
+    "Tunggu 1 menit (L2)": { "main": [[{ "node": "Cek Status 2", "type": "main", "index": 0 }]] },
+    "Cek Status 2": { "main": [[{ "node": "Masih Open? (2)", "type": "main", "index": 0 }]] },
+    "Masih Open? (2)": {
+      "main": [
+        [{ "node": "Telegram L3 Manager", "type": "main", "index": 0 }],
+        [{ "node": "Telegram Selesai", "type": "main", "index": 0 }]
+      ]
+    }
+  },
+  "settings": { "executionOrder": "v1", "timezone": "Asia/Jakarta" },
+  "pinData": {}
+}

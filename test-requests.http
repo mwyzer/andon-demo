@@ -1,0 +1,39 @@
+### Health check mock API
+GET http://localhost:3000/health
+
+### 1) Operator tarik Andon (via n8n webhook — mode TEST, klik "Execute workflow" dulu di editor)
+POST http://localhost:5678/webhook-test/andon
+Content-Type: application/json
+
+{
+  "line": "Assembly Line 2",
+  "station": "Torque Station 5",
+  "problem": "Nutrunner torque NG berulang",
+  "operator": "Budi"
+}
+
+### 1b) Operator tarik Andon (via n8n webhook — mode PRODUKSI, workflow harus Active)
+POST http://localhost:5678/webhook/andon
+Content-Type: application/json
+
+{
+  "line": "Welding Line 1",
+  "station": "Spot Weld Robot 3",
+  "problem": "Robot alarm - electrode tip aus",
+  "operator": "Siti"
+}
+
+### 2) Lihat semua Andon
+GET http://localhost:3000/andon
+
+### 3) Lihat status satu Andon
+GET http://localhost:3000/andon/ANDON-0001
+
+### 4) Team Leader menutup Andon (hentikan eskalasi)
+POST http://localhost:3000/andon/ANDON-0001/close
+Content-Type: application/json
+
+{
+  "handledBy": "Leader Andi",
+  "note": "Ganti socket nutrunner, torque OK"
+}

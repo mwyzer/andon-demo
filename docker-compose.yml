@@ -1,0 +1,30 @@
+services:
+  n8n:
+    image: docker.n8n.io/n8nio/n8n
+    container_name: n8n
+    ports:
+      - "5678:5678"
+    environment:
+      - GENERIC_TIMEZONE=Asia/Jakarta
+      - TZ=Asia/Jakarta
+    volumes:
+      - n8n_data:/home/node/.n8n
+    restart: unless-stopped
+    depends_on:
+      - mock-api
+
+  mock-api:
+    image: node:20-alpine
+    container_name: mock-api
+    working_dir: /app
+    command: ["node", "mock-andon-api.js"]
+    ports:
+      - "3000:3000"
+    environment:
+      - TZ=Asia/Jakarta
+    volumes:
+      - ./mock-andon-api.js:/app/mock-andon-api.js:ro
+    restart: unless-stopped
+
+volumes:
+  n8n_data:

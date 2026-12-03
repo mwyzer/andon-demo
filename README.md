@@ -1,0 +1,70 @@
+# Demo n8n — Andon Call & Eskalasi Berjenjang
+
+Operator menarik Andon → n8n menerima via webhook → simpan ke mock API → notifikasi Telegram ke **Team Leader (L1)**.
+Kalau setelah 1 menit status masih `open` → eskalasi ke **Supervisor (L2)**; 1 menit lagi → **Manager (L3)**.
+Kalau sudah `closed` → kirim notifikasi selesai. (Durasi dibuat pendek untuk demo.)
+
+```
+Webhook → Config → Simpan Andon → Telegram L1 → Wait → Cek Status → open? ─ya→ Telegram L2 → Wait → Cek → open? ─ya→ Telegram L3
+                                                                          └tidak→ Telegram Selesai ←────────────┘tidak
+```
+
+## Menjalankan
+```powershell
+cd andon-demo
+docker compose up -d
+docker compose ps
+```
+- n8n: http://localhost:5678 (buat akun owner saat pertama kali)
+- Mock API: http://localhost:3000/health
+
+## Setup n8n
+1. **Import workflow**: menu ⋯ → *Import from File* → `n8n-andon-escalation.json`.
+2. **Telegram**: buat bot via @BotFather, salin token → buat credential *Telegram API* di n8n, pilih di keempat node Telegram.
+3. **Chat ID**: kirim pesan ke bot, buka `https://api.telegram.org/bot<TOKEN>/getUpdates`, ambil `chat.id` → isi di node **Config** (`telegramChatId`).
+4. Klik **Execute workflow** (mode test) atau aktifkan toggle **Active** (mode produksi).
+
+## Skenario demo
+Gunakan `test-requests.http` (ekstensi VS Code *REST Client*) atau PowerShell:
+```powershell
+$body = @{ line="Assembly Line 2"; station="Torque Station 5"; problem="Torque NG"; operator="Budi" } | ConvertTo-Json
+Invoke-RestMethod -Method Post -Uri http://localhost:5678/webhook/andon -ContentType application/json -Body $body
+```
+- **Skenario A (eskalasi penuh)**: diamkan → L1, L2, L3 terkirim dalam ~2 menit.
+- **Skenario B (ditangani)**: dalam 1 menit tutup Andon:
+  ```powershell
+  Invoke-RestMethod -Method Post -Uri http://localhost:3000/andon/ANDON-0001/close -ContentType application/json -Body '{"handledBy":"Leader Andi","note":"Ganti socket"}'
+  ```
+
+## Workflow 2 — Laporan Downtime Andon
+Rekap andon per shift dikirim ke Telegram: total andon, total downtime, MTTR, downtime per line, top 3 masalah, dan andon yang masih open.
+
+```
+Akhir Shift (07/15/23 WIB) ─┐
+                            ├→ Config Laporan → Ambil Data Andon → Hitung Downtime → Telegram Laporan
+Webhook Laporan (manual) ───┘
+```
+
+**Setup**: import `n8n-andon-downtime-report.json`, pilih credential Telegram di node **Telegram Laporan**, isi `telegramChatId` di node **Config Laporan**, lalu publish/aktifkan.
+
+**Menjalankan**
+- Otomatis tiap 07:00, 15:00, 23:00 WIB (rekap 8 jam terakhir = 1 shift).
+- Manual (untuk demo): buka `http://localhost:5678/webhook/downtime-report` — tambah `?hours=24` untuk rekap 24 jam.
+
+**Kategori 4M**: node *Klasifikasi 4M (Gemini)* hanya mengelompokkan tiap masalah ke Machine/Material/Method/Man; node *Hitung 4M* (Code) yang menjumlahkan menit & persentase, sehingga angkanya selalu tepat.
+
+**Analisis AI (Gemini)**: node *Analisis AI (Gemini)* + *Gemini Chat Model* (`models/gemini-3.1-flash-lite`) menambahkan ≤5 poin analisis (penyumbang downtime terbesar, kategori 4M, risiko andon open, rekomendasi). Buat API key di <https://aistudio.google.com/apikey> → credential *Google Gemini(PaLM) Api* di n8n. Jika Gemini gagal, laporan angka tetap terkirim tanpa bagian AI.
+
+**Data demo realistis**: isi mock API dengan 10 andon selama 1 shift (8 closed, 2 open) tanpa memicu notifikasi eskalasi:
+
+```powershell
+docker compose restart mock-api   # reset data
+.\seed-demo.ps1 -Report           # isi data + kirim laporan ke Telegram
+```
+
+**Perhitungan**: durasi andon closed = `closedAt − createdAt`; andon yang masih open dihitung sampai saat laporan dibuat. MTTR = rata-rata durasi andon yang sudah closed.
+
+## Catatan
+- Di dalam Docker, n8n memanggil API lewat `http://mock-api:3000` (bukan localhost).
+- Data mock API in-memory: hilang saat container restart.
+- Stop: `docker compose down` (tambah `-v` untuk hapus data n8n).
