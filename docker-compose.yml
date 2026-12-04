@@ -1,12 +1,21 @@
 services:
   n8n:
-    image: docker.n8n.io/n8nio/n8n
+    # versi dikunci supaya demo tidak tiba-tiba berubah saat image "latest" diperbarui
+    image: docker.n8n.io/n8nio/n8n:3.4.2
     container_name: n8n
     ports:
       - "5678:5678"
     environment:
       - GENERIC_TIMEZONE=Asia/Jakarta
       - TZ=Asia/Jakarta
+      # workflow membaca chat ID & token webhook dari env ($env.*)
+      - N8N_BLOCK_ENV_ACCESS_IN_NODE=false
+      - TELEGRAM_CHAT_ID=${TELEGRAM_CHAT_ID:-}
+      - TELEGRAM_CHAT_ID_MACHINE=${TELEGRAM_CHAT_ID_MACHINE:-}
+      - TELEGRAM_CHAT_ID_MATERIAL=${TELEGRAM_CHAT_ID_MATERIAL:-}
+      - TELEGRAM_CHAT_ID_METHOD=${TELEGRAM_CHAT_ID_METHOD:-}
+      - TELEGRAM_CHAT_ID_MAN=${TELEGRAM_CHAT_ID_MAN:-}
+      - ANDON_WEBHOOK_TOKEN=${ANDON_WEBHOOK_TOKEN:-}
     volumes:
       - n8n_data:/home/node/.n8n
     restart: unless-stopped
@@ -23,6 +32,7 @@ services:
     environment:
       - TZ=Asia/Jakarta
       - TELEGRAM_BOT_TOKEN=${TELEGRAM_BOT_TOKEN:-}
+      - ANDON_WEBHOOK_TOKEN=${ANDON_WEBHOOK_TOKEN:-}
       - N8N_WEBHOOK_URL=http://n8n:5678/webhook/andon
     volumes:
       - ./mock-andon-api.js:/app/mock-andon-api.js:ro

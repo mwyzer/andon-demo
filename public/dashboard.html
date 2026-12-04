@@ -7,18 +7,23 @@
 <style>
   :root {
     --bg: #0f1216; --panel: #171b21; --line: #262c35; --text: #e7eaee; --muted: #8b95a3;
-    --ok: #2fb36d; --l1: #e8b923; --l2: #f07c2a; --l3: #e5484d;
+    --ok: #2fb36d; --l1: #e8b923; --l2: #f07c2a; --l3: #e5484d; --ack: #3e8ef7;
+    --series: #338ced; /* warna data grafik (satu seri), terpisah dari warna status */
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.4 system-ui, "Segoe UI", sans-serif; }
-  header { display: flex; align-items: center; gap: 24px; padding: 16px 28px; border-bottom: 1px solid var(--line); }
+  header { display: flex; align-items: center; gap: 18px; padding: 14px 28px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
   h1 { font-size: 20px; margin: 0; letter-spacing: .02em; }
-  .clock { margin-left: auto; font: 600 22px ui-monospace, Consolas, monospace; font-variant-numeric: tabular-nums; }
+  nav { display: flex; gap: 4px; }
+  nav button { background: transparent; color: var(--muted); border: 1px solid transparent; padding: 6px 12px; }
+  nav button.on { color: var(--text); border-color: var(--line); background: var(--panel); }
+  .tools { margin-left: auto; display: flex; gap: 8px; align-items: center; }
+  .clock { font: 600 22px ui-monospace, Consolas, monospace; font-variant-numeric: tabular-nums; margin-left: 8px; }
   .conn { font-size: 12px; color: var(--muted); }
   .conn.bad { color: var(--l3); }
   a { color: var(--muted); }
   main { padding: 24px 28px; display: grid; gap: 28px; }
-  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
+  .stats { display: grid; grid-template-columns: repeat(5, 1fr); gap: 14px; }
   .stat { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
   .stat b { display: block; font-size: 30px; font-variant-numeric: tabular-nums; }
   .stat span { color: var(--muted); font-size: 13px; }
@@ -27,6 +32,7 @@
   .tile { border-radius: 12px; padding: 18px; background: var(--panel); border: 2px solid var(--ok); min-height: 120px; }
   .tile .name { font-weight: 700; font-size: 18px; }
   .tile .state { margin-top: 8px; font-weight: 600; color: var(--ok); }
+  .tile.ack { border-color: var(--ack); } .tile.ack .state { color: var(--ack); }
   .tile.l1 { border-color: var(--l1); } .tile.l1 .state { color: var(--l1); }
   .tile.l2 { border-color: var(--l2); } .tile.l2 .state { color: var(--l2); }
   .tile.l3 { border-color: var(--l3); background: #2a1416; animation: blink 1s steps(2) infinite; }
@@ -34,31 +40,83 @@
   @keyframes blink { 50% { background: var(--panel); } }
   .tile .sub { color: var(--muted); font-size: 13px; margin-top: 4px; }
   table { width: 100%; border-collapse: collapse; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
-  th, td { text-align: left; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+  th, td { text-align: left; padding: 10px 14px; border-bottom: 1px solid var(--line); vertical-align: top; }
   th { color: var(--muted); font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; }
   tr:last-child td { border-bottom: 0; }
-  td.num { font-variant-numeric: tabular-nums; font-family: ui-monospace, Consolas, monospace; }
-  .badge { display: inline-block; padding: 2px 10px; border-radius: 99px; font-weight: 700; font-size: 12px; color: #111; }
+  td.num { font-variant-numeric: tabular-nums; font-family: ui-monospace, Consolas, monospace; white-space: nowrap; }
+  small { color: var(--muted); }
+  .badge { display: inline-block; padding: 2px 10px; border-radius: 99px; font-weight: 700; font-size: 12px; color: #111; white-space: nowrap; }
   .badge.l1 { background: var(--l1); } .badge.l2 { background: var(--l2); } .badge.l3 { background: var(--l3); color: #fff; }
-  .badge.closed { background: var(--line); color: var(--muted); }
-  button { background: var(--ok); color: #06140c; border: 0; border-radius: 6px; padding: 6px 12px; font-weight: 700; cursor: pointer; }
+  .badge.ack { background: var(--ack); color: #fff; } .badge.closed { background: var(--line); color: var(--muted); }
+  .cat { font-size: 12px; color: var(--muted); border: 1px solid var(--line); border-radius: 4px; padding: 0 6px; }
+  button { font: inherit; background: var(--ok); color: #06140c; border: 0; border-radius: 6px; padding: 6px 12px; font-weight: 700; cursor: pointer; }
+  button.ghost { background: var(--panel); color: var(--text); border: 1px solid var(--line); font-weight: 600; }
+  button.blue { background: var(--ack); color: #fff; }
   button:disabled { opacity: .5; cursor: default; }
+  .acts { display: flex; gap: 6px; flex-wrap: wrap; }
   .empty { color: var(--muted); padding: 18px; text-align: center; }
-  @media (max-width: 700px) { .stats { grid-template-columns: repeat(2, 1fr); } }
+  .filters { display: flex; gap: 10px; flex-wrap: wrap; align-items: end; margin-bottom: 14px; }
+  .filters label { display: grid; gap: 4px; font-size: 12px; color: var(--muted); }
+  .filters input, .filters select { font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; color-scheme: dark; }
+  .summary { color: var(--muted); margin: 0 0 12px; }
+  /* ---------- Analisis ---------- */
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 18px 20px; }
+  .card h3 { margin: 0 0 4px; font-size: 16px; }
+  .card p.hint { margin: 0 0 14px; color: var(--muted); font-size: 13px; }
+  .hbar { display: grid; grid-template-columns: minmax(120px, 34%) 1fr auto auto; column-gap: 12px; row-gap: 2px; align-items: center; }
+  .hbar .lbl { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 5px 0; }
+  .hbar .track { height: 14px; position: relative; }
+  .hbar .bar { height: 14px; background: var(--series); border-radius: 0 4px 4px 0; min-width: 2px; }
+  .hbar .val { font: 13px ui-monospace, Consolas, monospace; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+  .hbar .cum { font: 12px ui-monospace, Consolas, monospace; color: var(--muted); text-align: right; min-width: 44px; }
+  .hbar .row { display: contents; }
+  .hbar .row:hover > * { background: #1f252d; }
+  .hbar .row.minor .lbl { color: var(--muted); }
+  .hbar .row.minor .bar { opacity: .45; }
+  .hbar .cut { grid-column: 1 / -1; border-top: 1px dashed var(--muted); margin: 6px 0; font-size: 11px; color: var(--muted); text-align: right; padding-top: 2px; }
+  .hbar .head { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; padding-bottom: 6px; }
+  .cols { display: flex; align-items: flex-end; gap: 2px; height: 180px; border-bottom: 1px solid var(--line); padding-top: 18px; }
+  .cols .c { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; height: 100%; position: relative; }
+  .cols .c .bar { width: min(36px, 70%); background: var(--series); border-radius: 4px 4px 0 0; min-height: 2px; }
+  .cols .c:hover .bar { filter: brightness(1.2); }
+  .cols .c .top { font: 11px ui-monospace, Consolas, monospace; color: var(--muted); margin-bottom: 4px; }
+  .colx { display: flex; gap: 2px; }
+  .colx span { flex: 1; text-align: center; font-size: 11px; color: var(--muted); padding-top: 4px; }
+  #tip { position: fixed; pointer-events: none; background: #0b0d10; border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; font-size: 13px; z-index: 10; max-width: 320px; box-shadow: 0 6px 20px rgba(0,0,0,.4); }
+  #tip b { display: block; margin-bottom: 2px; }
+  @media (max-width: 1000px) { .grid2 { grid-template-columns: 1fr; } }
+  [hidden] { display: none !important; }
+  body.tv header .hide-tv, body.tv #viewHistory, body.tv #viewAnalysis { display: none !important; }
+  body.tv .clock { font-size: 30px; }
+  body.tv .tile .name { font-size: 24px; }
+  body.tv .stat b { font-size: 40px; }
+  @media (max-width: 900px) { .stats { grid-template-columns: repeat(2, 1fr); } }
 </style>
 </head>
 <body>
 <header>
   <h1>Andon Board</h1>
-  <a href="/operator">Panel operator →</a>
-  <span class="conn" id="conn">menghubungkan…</span>
-  <span class="clock" id="clock">--:--:--</span>
+  <nav class="hide-tv">
+    <button class="on" data-view="live">Live</button>
+    <button data-view="analysis">Analisis</button>
+    <button data-view="history">Riwayat</button>
+  </nav>
+  <a class="hide-tv" href="/operator">Panel operator →</a>
+  <div class="tools">
+    <span class="conn" id="conn">menghubungkan…</span>
+    <button class="ghost" id="sound" title="Bunyi saat ada andon baru & sirene saat L3">🔇 Suara mati</button>
+    <button class="ghost" id="tv" title="Layar penuh untuk TV produksi">⛶ Mode TV</button>
+    <span class="clock" id="clock">--:--:--</span>
+  </div>
 </header>
-<main>
+
+<main id="viewLive">
   <section class="stats">
-    <div class="stat"><b id="sOpen">0</b><span>Andon open</span></div>
+    <div class="stat"><b id="sOpen">0</b><span>Andon aktif</span></div>
     <div class="stat"><b id="sToday">0</b><span>Andon hari ini</span></div>
     <div class="stat"><b id="sDown">0</b><span>Downtime hari ini (menit)</span></div>
+    <div class="stat"><b id="sResp">–</b><span>Respon rata-rata hari ini (menit)</span></div>
     <div class="stat"><b id="sMttr">–</b><span>MTTR hari ini (menit)</span></div>
   </section>
 
@@ -68,9 +126,9 @@
   </section>
 
   <section>
-    <h2>Andon open</h2>
+    <h2>Andon aktif</h2>
     <table>
-      <thead><tr><th>ID</th><th>Line / Station</th><th>Masalah</th><th>Operator</th><th>Durasi</th><th>Level</th><th></th></tr></thead>
+      <thead><tr><th>ID</th><th>Line / Station</th><th>Masalah</th><th>Operator</th><th>Durasi</th><th>Status</th><th></th></tr></thead>
       <tbody id="open"></tbody>
     </table>
   </section>
@@ -78,72 +136,380 @@
   <section>
     <h2>Selesai terakhir</h2>
     <table>
-      <thead><tr><th>ID</th><th>Line / Station</th><th>Masalah</th><th>Ditangani</th><th>Durasi</th><th>Catatan</th></tr></thead>
+      <thead><tr><th>ID</th><th>Line / Station</th><th>Masalah</th><th>Ditangani</th><th>Respon</th><th>Durasi</th><th>Catatan</th></tr></thead>
       <tbody id="closed"></tbody>
     </table>
   </section>
 </main>
+
+<main id="viewAnalysis" hidden>
+  <div class="filters" style="margin:0">
+    <label>Periode <select id="aDays"><option value="1">24 jam</option><option value="7" selected>7 hari</option><option value="30">30 hari</option></select></label>
+    <label>Line <select id="aLine"><option value="">Semua</option></select></label>
+  </div>
+  <section class="stats" style="grid-template-columns: repeat(4, 1fr)">
+    <div class="stat"><b id="aCount">0</b><span>Andon</span></div>
+    <div class="stat"><b id="aDown">0</b><span>Downtime (menit)</span></div>
+    <div class="stat"><b id="aResp">–</b><span>Respon rata-rata (menit)</span></div>
+    <div class="stat"><b id="aMttr">–</b><span>MTTR (menit)</span></div>
+  </section>
+  <section class="card">
+    <h3>Pareto downtime per masalah</h3>
+    <p class="hint">Diurutkan dari downtime terbesar. Kolom kanan = persentase kumulatif; masalah di atas garis putus-putus menyumbang ±80% downtime (<i>vital few</i>) — prioritaskan ini.</p>
+    <div class="hbar" id="aPareto"></div>
+  </section>
+  <div class="grid2">
+    <section class="card">
+      <h3>Downtime per kategori 4M</h3>
+      <p class="hint">Menit downtime, dengan PIC penanggung jawab.</p>
+      <div class="hbar" id="a4m"></div>
+    </section>
+    <section class="card">
+      <h3>Downtime per line</h3>
+      <p class="hint">Menit downtime dan jumlah andon.</p>
+      <div class="hbar" id="aLines"></div>
+    </section>
+  </div>
+  <section class="card">
+    <h3 id="aTrendTitle">Downtime per hari</h3>
+    <p class="hint">Total menit downtime per periode. Arahkan kursor ke batang untuk detail.</p>
+    <div class="cols" id="aTrend"></div>
+    <div class="colx" id="aTrendX"></div>
+  </section>
+</main>
+
+<div id="tip" hidden></div>
+
+<main id="viewHistory" hidden>
+  <section>
+    <div class="filters">
+      <label>Dari <input type="date" id="fFrom"></label>
+      <label>Sampai <input type="date" id="fTo"></label>
+      <label>Line <select id="fLine"><option value="">Semua</option></select></label>
+      <label>Kategori 4M <select id="fCat"><option value="">Semua</option><option>Machine</option><option>Material</option><option>Method</option><option>Man</option></select></label>
+      <label>Status <select id="fStatus"><option value="">Semua</option><option value="open">Open</option><option value="ack">Ditangani</option><option value="closed">Closed</option></select></label>
+      <label>Cari <input id="fText" placeholder="masalah, station, catatan…"></label>
+      <button class="ghost" id="csv">⬇ Ekspor CSV</button>
+    </div>
+    <p class="summary" id="hSummary"></p>
+    <table>
+      <thead><tr><th>ID</th><th>Waktu</th><th>Line / Station</th><th>Masalah</th><th>4M / PIC</th><th>Operator</th><th>Ditangani</th><th>Respon</th><th>Durasi</th><th>Status</th><th>Catatan</th></tr></thead>
+      <tbody id="history"></tbody>
+    </table>
+  </section>
+</main>
+
 <script>
-// Level mengikuti workflow eskalasi: L1 saat ditarik, L2 setelah 1 menit, L3 setelah 2 menit.
+// Level mengikuti workflow eskalasi: L1 saat ditarik, L2 setelah 1 menit, L3 setelah 2 menit (selama belum direspon).
 const ESC_MIN = { l2: 1, l3: 2 };
 const DEFAULT_LINES = ['Assembly Line 2', 'Welding Line 1', 'Press Line 3', 'Paint Line 1'];
 let data = [];
+let firstLoad = true;
+const seenOpen = new Set();
+const seenL3 = new Set();
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const mins = (a, b) => (new Date(b) - new Date(a)) / 60000;
+const r1 = (x) => (Math.round(x * 10) / 10).toFixed(1);
 function dur(m) {
   const s = Math.max(0, Math.floor(m * 60));
   const h = Math.floor(s / 3600), mm = Math.floor((s % 3600) / 60), ss = s % 60;
   return (h ? h + ':' + String(mm).padStart(2, '0') : mm) + ':' + String(ss).padStart(2, '0');
 }
+const fmtTime = (iso) => new Date(iso).toLocaleString('id-ID', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false });
+// status tampilan: ack (sedang ditangani) atau level eskalasi berdasarkan umur
 function level(a, now) {
+  if (a.status === 'ack') return 'ack';
   const m = mins(a.createdAt, now);
   return m >= ESC_MIN.l3 ? 'l3' : m >= ESC_MIN.l2 ? 'l2' : 'l1';
 }
-const rank = { l1: 1, l2: 2, l3: 3 };
+const label = { ack: 'DITANGANI', l1: 'L1', l2: 'L2', l3: 'L3' };
+const rank = { ack: 0, l1: 1, l2: 2, l3: 3 };
+const resp = (a) => (a.ackAt ? mins(a.createdAt, a.ackAt) : null);
+
+// ---------- Suara (Web Audio, tanpa file) ----------
+let audio = null;
+let soundOn = localStorage.getItem('andonSound') === '1';
+function tone(freq, start, len, type = 'square', vol = 0.15) {
+  const o = audio.createOscillator(), g = audio.createGain();
+  o.type = type; o.frequency.value = freq; g.gain.value = vol;
+  o.connect(g); g.connect(audio.destination);
+  o.start(audio.currentTime + start); o.stop(audio.currentTime + start + len);
+  return o;
+}
+function beep() { if (!soundOn || !audio) return; tone(880, 0, 0.15); tone(880, 0.25, 0.15); tone(1175, 0.5, 0.3); }
+function siren() {
+  if (!soundOn || !audio) return;
+  const o = tone(600, 0, 2.4, 'sawtooth', 0.12);
+  for (let i = 0; i < 4; i++) {
+    o.frequency.setValueAtTime(600, audio.currentTime + i * 0.6);
+    o.frequency.linearRampToValueAtTime(1100, audio.currentTime + i * 0.6 + 0.3);
+    o.frequency.linearRampToValueAtTime(600, audio.currentTime + i * 0.6 + 0.6);
+  }
+}
+function syncSoundBtn() { $('sound').textContent = soundOn ? '🔊 Suara aktif' : '🔇 Suara mati'; }
+$('sound').addEventListener('click', () => {
+  // browser hanya mengizinkan audio setelah interaksi pengguna, jadi AudioContext dibuat di sini
+  audio = audio || new AudioContext();
+  soundOn = !soundOn;
+  localStorage.setItem('andonSound', soundOn ? '1' : '0');
+  syncSoundBtn();
+  if (soundOn) beep();
+});
+syncSoundBtn();
+if (soundOn) document.addEventListener('click', () => { audio = audio || new AudioContext(); }, { once: true });
+
+// ---------- Mode TV ----------
+$('tv').addEventListener('click', async () => {
+  if (!document.fullscreenElement) { await document.documentElement.requestFullscreen().catch(() => {}); showView('live'); }
+  else await document.exitFullscreen();
+});
+document.addEventListener('fullscreenchange', () => document.body.classList.toggle('tv', !!document.fullscreenElement));
+
+// ---------- Tab ----------
+function showView(v) {
+  $('viewLive').hidden = v !== 'live';
+  $('viewHistory').hidden = v !== 'history';
+  $('viewAnalysis').hidden = v !== 'analysis';
+  document.querySelectorAll('nav button').forEach((b) => b.classList.toggle('on', b.dataset.view === v));
+  if (v === 'history') renderHistory();
+  if (v === 'analysis') renderAnalysis();
+}
+
+// ---------- Analisis (grafik HTML, satu sumbu, tanpa library) ----------
+const tip = $('tip');
+document.addEventListener('mousemove', (e) => {
+  const t = e.target.closest('[data-tip]');
+  if (!t) { tip.hidden = true; return; }
+  tip.innerHTML = t.dataset.tip;
+  tip.hidden = false;
+  const x = Math.min(e.clientX + 14, innerWidth - tip.offsetWidth - 8);
+  const y = Math.min(e.clientY + 14, innerHeight - tip.offsetHeight - 8);
+  tip.style.left = x + 'px'; tip.style.top = y + 'px';
+});
+
+// rows: [{ name, value, sub, tip, cum?, minor? }]
+function hbar(el, rows, { cumCol = false, cutAt = null, heads = null } = {}) {
+  if (!rows.length) { el.innerHTML = '<div class="empty" style="grid-column:1/-1">Tidak ada data</div>'; return; }
+  const max = Math.max(...rows.map((r) => r.value)) || 1;
+  let html = heads ? heads.map((h, i) => `<div class="head" style="${i > 1 ? 'text-align:right' : ''}">${h}</div>`).join('') : '';
+  rows.forEach((r, i) => {
+    html += `<div class="row${r.minor ? ' minor' : ''}" data-tip="${esc(r.tip)}">
+      <div class="lbl" title="${esc(r.name)}">${esc(r.name)}</div>
+      <div class="track"><div class="bar" style="width:${(r.value / max) * 100}%"></div></div>
+      <div class="val">${esc(r.sub)}</div>
+      <div class="cum">${cumCol ? r.cum + '%' : ''}</div></div>`;
+    if (cutAt !== null && i === cutAt && i < rows.length - 1) html += '<div class="cut">▲ vital few (±80% downtime)</div>';
+  });
+  el.innerHTML = html;
+}
+
+function renderAnalysis() {
+  const now = new Date();
+  const days = Number($('aDays').value);
+  const from = new Date(now - days * 86400000);
+  const lineSel = $('aLine').value;
+  const lines = [...new Set(data.map((a) => a.line))].sort();
+  $('aLine').innerHTML = '<option value="">Semua</option>' + lines.map((l) => `<option${l === lineSel ? ' selected' : ''}>${esc(l)}</option>`).join('');
+
+  const rows = data.filter((a) => new Date(a.createdAt) >= from && (!lineSel || a.line === lineSel))
+    .map((a) => ({ ...a, min: mins(a.createdAt, a.closedAt || now) }));
+  const total = rows.reduce((t, a) => t + a.min, 0);
+  const closed = rows.filter((a) => a.status === 'closed');
+  const rs = rows.map(resp).filter((x) => x !== null);
+  $('aCount').textContent = rows.length;
+  $('aDown').textContent = Math.round(total);
+  $('aResp').textContent = rs.length ? r1(rs.reduce((t, x) => t + x, 0) / rs.length) : '–';
+  $('aMttr').textContent = closed.length ? r1(closed.reduce((t, a) => t + a.min, 0) / closed.length) : '–';
+
+  const group = (key) => {
+    const m = {};
+    for (const a of rows) {
+      const k = a[key] || '-';
+      m[k] = m[k] || { name: k, min: 0, count: 0, pic: a.pic };
+      m[k].min += a.min; m[k].count++;
+    }
+    return Object.values(m).sort((a, b) => b.min - a.min);
+  };
+  const pct = (v) => (total ? Math.round((v / total) * 100) : 0);
+
+  // Pareto: batang = menit, kolom kanan = kumulatif %; garis di posisi masalah yang membuat kumulatif ≥ 80%
+  let cum = 0, cutAt = null;
+  const pareto = group('problem').map((p, i) => {
+    cum += p.min;
+    const c = pct(cum);
+    if (cutAt === null && c >= 80) cutAt = i;
+    return { name: p.name, value: p.min, cum: c, minor: cutAt !== null && i > cutAt, sub: `${Math.round(p.min)} mnt · ${p.count}x`,
+      tip: `<b>${esc(p.name)}</b>${r1(p.min)} menit (${pct(p.min)}%) · ${p.count} andon<br>Kumulatif: ${c}%` };
+  });
+  hbar($('aPareto'), pareto, { cumCol: true, cutAt, heads: ['Masalah', 'Downtime', 'Menit · jumlah', 'Kum.'] });
+
+  hbar($('a4m'), group('category').map((g) => ({ name: `${g.name} → ${g.pic || '-'}`, value: g.min, sub: `${Math.round(g.min)} mnt · ${pct(g.min)}%`,
+    tip: `<b>${esc(g.name)}</b>PIC: ${esc(g.pic || '-')}<br>${r1(g.min)} menit (${pct(g.min)}%) · ${g.count} andon` })));
+  hbar($('aLines'), group('line').map((g) => ({ name: g.name, value: g.min, sub: `${Math.round(g.min)} mnt · ${g.count}x`,
+    tip: `<b>${esc(g.name)}</b>${r1(g.min)} menit (${pct(g.min)}%) · ${g.count} andon` })));
+
+  // Tren: per jam untuk 24 jam, per hari untuk 7/30 hari
+  const hourly = days === 1;
+  const stepMs = hourly ? 3600000 : 86400000;
+  const start = new Date(from);
+  if (hourly) start.setMinutes(0, 0, 0); else start.setHours(0, 0, 0, 0);
+  const buckets = [];
+  for (let t = start.getTime(); t <= now.getTime(); t += stepMs) buckets.push({ t, min: 0, count: 0 });
+  for (const a of rows) {
+    const i = Math.floor((new Date(a.createdAt).getTime() - start.getTime()) / stepMs);
+    if (buckets[i]) { buckets[i].min += a.min; buckets[i].count++; }
+  }
+  const bmax = Math.max(...buckets.map((b) => b.min)) || 1;
+  const fmtB = (t) => hourly ? new Date(t).getHours().toString().padStart(2, '0') : new Date(t).toLocaleDateString('id-ID', { day: '2-digit', month: 'short' });
+  const every = Math.ceil(buckets.length / 12); // label sumbu X maksimal ±12 supaya tidak bertabrakan
+  $('aTrendTitle').textContent = hourly ? 'Downtime per jam' : 'Downtime per hari';
+  $('aTrend').innerHTML = buckets.map((b) => `<div class="c" data-tip="<b>${hourly ? fmtB(b.t) + ':00' : fmtB(b.t)}</b>${r1(b.min)} menit · ${b.count} andon">
+      ${b.min === bmax && b.min > 0 ? `<span class="top">${Math.round(b.min)}</span>` : ''}
+      <div class="bar" style="height:${(b.min / bmax) * 100}%"></div></div>`).join('');
+  $('aTrendX').innerHTML = buckets.map((b, i) => `<span>${i % every === 0 ? fmtB(b.t) : ''}</span>`).join('');
+}
+['aDays', 'aLine'].forEach((id) => $(id).addEventListener('input', renderAnalysis));
+document.querySelectorAll('nav button').forEach((b) => b.addEventListener('click', () => showView(b.dataset.view)));
+
+// ---------- Live ----------
+function alarms(now) {
+  const active = data.filter((a) => a.status !== 'closed');
+  let newOpen = false, newL3 = false;
+  for (const a of active) {
+    if (!seenOpen.has(a.id)) { seenOpen.add(a.id); if (!firstLoad) newOpen = true; }
+    if (level(a, now) === 'l3' && !seenL3.has(a.id)) { seenL3.add(a.id); if (!firstLoad) newL3 = true; }
+  }
+  if (newL3) siren(); else if (newOpen) beep();
+  firstLoad = false;
+}
 
 function render() {
   const now = new Date();
   $('clock').textContent = now.toLocaleTimeString('id-ID', { hour12: false });
+  alarms(now);
 
-  const open = data.filter((a) => a.status === 'open').sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt));
+  const active = data.filter((a) => a.status !== 'closed').sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt));
   const start = new Date(now); start.setHours(0, 0, 0, 0);
   const today = data.filter((a) => new Date(a.createdAt) >= start);
   const closedToday = today.filter((a) => a.status === 'closed');
+  const respToday = today.map(resp).filter((x) => x !== null);
   const down = today.reduce((t, a) => t + mins(a.createdAt, a.closedAt || now), 0);
-  $('sOpen').textContent = open.length;
+  $('sOpen').textContent = active.length;
   $('sToday').textContent = today.length;
   $('sDown').textContent = Math.round(down);
-  $('sMttr').textContent = closedToday.length ? (closedToday.reduce((t, a) => t + mins(a.createdAt, a.closedAt), 0) / closedToday.length).toFixed(1) : '–';
+  $('sResp').textContent = respToday.length ? r1(respToday.reduce((t, x) => t + x, 0) / respToday.length) : '–';
+  $('sMttr').textContent = closedToday.length ? r1(closedToday.reduce((t, a) => t + mins(a.createdAt, a.closedAt), 0) / closedToday.length) : '–';
 
   const lines = [...new Set([...DEFAULT_LINES, ...data.map((a) => a.line)])].sort();
   $('lines').innerHTML = lines.map((line) => {
-    const mine = open.filter((a) => a.line === line);
+    const mine = active.filter((a) => a.line === line);
     if (!mine.length) return `<div class="tile"><div class="name">${esc(line)}</div><div class="state">● Normal</div></div>`;
-    const worst = mine.reduce((w, a) => (rank[level(a, now)] > rank[w] ? level(a, now) : w), 'l1');
+    const worst = mine.reduce((w, a) => (rank[level(a, now)] > rank[w] ? level(a, now) : w), 'ack');
     const oldest = mine[0];
+    const st = worst === 'ack' ? `🔧 sedang ditangani ${esc(oldest.ackBy || '')}` : `▲ ${mine.length} andon · ${label[worst]}`;
     return `<div class="tile ${worst}"><div class="name">${esc(line)}</div>
-      <div class="state">▲ ${mine.length} andon open · ${worst.toUpperCase()}</div>
+      <div class="state">${st}</div>
       <div class="sub">${esc(oldest.station)} — ${esc(oldest.problem)}</div>
       <div class="sub">sejak ${dur(mins(oldest.createdAt, now))}</div></div>`;
   }).join('');
 
-  $('open').innerHTML = open.length ? open.map((a) => {
+  $('open').innerHTML = active.length ? active.map((a) => {
     const lv = level(a, now);
+    const st = lv === 'ack' ? `<span class="badge ack">DITANGANI</span><br><small>${esc(a.ackBy)}</small>` : `<span class="badge ${lv}">${label[lv]}</span>`;
     return `<tr><td class="num">${esc(a.id)}</td><td>${esc(a.line)}<br><small>${esc(a.station)}</small></td>
-      <td>${esc(a.problem)}</td><td>${esc(a.operator)}</td><td class="num">${dur(mins(a.createdAt, now))}</td>
-      <td><span class="badge ${lv}">${lv.toUpperCase()}</span></td>
-      <td><button data-id="${esc(a.id)}">Tangani</button></td></tr>`;
-  }).join('') : '<tr><td colspan="7" class="empty">Tidak ada andon open 👍</td></tr>';
+      <td>${esc(a.problem)}<br><span class="cat">${esc(a.category || '-')} → ${esc(a.pic || '-')}</span></td>
+      <td>${esc(a.operator)}</td><td class="num">${dur(mins(a.createdAt, now))}</td><td>${st}</td>
+      <td><div class="acts">${a.status === 'open' ? `<button class="blue" data-ack="${esc(a.id)}">Ke lokasi</button>` : ''}
+        <button data-close="${esc(a.id)}">Tangani</button></div></td></tr>`;
+  }).join('') : '<tr><td colspan="7" class="empty">Tidak ada andon aktif 👍</td></tr>';
 
   const closed = data.filter((a) => a.status === 'closed').sort((a, b) => new Date(b.closedAt) - new Date(a.closedAt)).slice(0, 8);
   $('closed').innerHTML = closed.length ? closed.map((a) => `<tr><td class="num">${esc(a.id)}</td>
       <td>${esc(a.line)}<br><small>${esc(a.station)}</small></td><td>${esc(a.problem)}</td><td>${esc(a.handledBy)}</td>
-      <td class="num">${dur(mins(a.createdAt, a.closedAt))}</td><td>${esc(a.note || '')}</td></tr>`).join('')
-    : '<tr><td colspan="6" class="empty">Belum ada</td></tr>';
+      <td class="num">${resp(a) !== null ? dur(resp(a)) : '–'}</td><td class="num">${dur(mins(a.createdAt, a.closedAt))}</td><td>${esc(a.note || '')}</td></tr>`).join('')
+    : '<tr><td colspan="7" class="empty">Belum ada</td></tr>';
 }
 
+$('open').addEventListener('click', async (e) => {
+  const ackId = e.target.dataset.ack, closeId = e.target.dataset.close;
+  if (!ackId && !closeId) return;
+  let url, body;
+  if (ackId) {
+    const who = prompt(`${ackId}: siapa yang menuju lokasi?`, localStorage.getItem('leader') || 'Leader');
+    if (who === null) return;
+    localStorage.setItem('leader', who);
+    url = `/andon/${encodeURIComponent(ackId)}/ack`; body = { by: who || 'Leader' };
+  } else {
+    const who = prompt(`Tutup ${closeId}. Ditangani oleh:`, localStorage.getItem('leader') || 'Leader');
+    if (who === null) return;
+    localStorage.setItem('leader', who);
+    const note = prompt('Tindakan yang dilakukan:', '') || '';
+    url = `/andon/${encodeURIComponent(closeId)}/close`; body = { handledBy: who || 'Leader', note: note || 'Ditangani via dashboard' };
+  }
+  e.target.disabled = true;
+  await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  refresh();
+});
+
+// ---------- Riwayat ----------
+function filtered() {
+  const from = $('fFrom').value ? new Date($('fFrom').value + 'T00:00:00') : null;
+  const to = $('fTo').value ? new Date($('fTo').value + 'T23:59:59') : null;
+  const line = $('fLine').value, cat = $('fCat').value, st = $('fStatus').value, q = $('fText').value.trim().toLowerCase();
+  return data.filter((a) => {
+    const t = new Date(a.createdAt);
+    if (from && t < from) return false;
+    if (to && t > to) return false;
+    if (line && a.line !== line) return false;
+    if (cat && a.category !== cat) return false;
+    if (st && a.status !== st) return false;
+    if (q && ![a.problem, a.station, a.note, a.operator, a.handledBy, a.id].join(' ').toLowerCase().includes(q)) return false;
+    return true;
+  }).sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+}
+
+function renderHistory() {
+  const now = new Date();
+  const lines = [...new Set(data.map((a) => a.line))].sort();
+  const cur = $('fLine').value;
+  $('fLine').innerHTML = '<option value="">Semua</option>' + lines.map((l) => `<option${l === cur ? ' selected' : ''}>${esc(l)}</option>`).join('');
+
+  const rows = filtered();
+  const total = rows.reduce((t, a) => t + mins(a.createdAt, a.closedAt || now), 0);
+  const closed = rows.filter((a) => a.status === 'closed');
+  const rs = rows.map(resp).filter((x) => x !== null);
+  $('hSummary').textContent = rows.length
+    ? `${rows.length} andon · downtime ${r1(total)} menit · respon rata-rata ${rs.length ? r1(rs.reduce((t, x) => t + x, 0) / rs.length) : '–'} menit · MTTR ${closed.length ? r1(closed.reduce((t, a) => t + mins(a.createdAt, a.closedAt), 0) / closed.length) : '–'} menit`
+    : '';
+  $('history').innerHTML = rows.length ? rows.map((a) => {
+    const st = a.status === 'closed' ? '<span class="badge closed">CLOSED</span>' : a.status === 'ack' ? '<span class="badge ack">DITANGANI</span>' : '<span class="badge l3">OPEN</span>';
+    return `<tr><td class="num">${esc(a.id)}</td><td class="num">${fmtTime(a.createdAt)}</td>
+      <td>${esc(a.line)}<br><small>${esc(a.station)}</small></td><td>${esc(a.problem)}</td>
+      <td>${esc(a.category || '-')}<br><small>${esc(a.pic || '')}</small></td><td>${esc(a.operator)}</td><td>${esc(a.handledBy || a.ackBy || '')}</td>
+      <td class="num">${resp(a) !== null ? dur(resp(a)) : '–'}</td><td class="num">${dur(mins(a.createdAt, a.closedAt || now))}</td>
+      <td>${st}</td><td>${esc(a.note || '')}</td></tr>`;
+  }).join('') : '<tr><td colspan="11" class="empty">Tidak ada data untuk filter ini</td></tr>';
+}
+['fFrom', 'fTo', 'fLine', 'fCat', 'fStatus', 'fText'].forEach((id) => $(id).addEventListener('input', renderHistory));
+
+$('csv').addEventListener('click', () => {
+  const now = new Date();
+  const cols = ['id', 'createdAt', 'line', 'station', 'problem', 'category', 'pic', 'operator', 'status', 'ackAt', 'ackBy', 'closedAt', 'handledBy', 'responMenit', 'durasiMenit', 'note'];
+  const cell = (v) => { const s = String(v ?? ''); return /[",;\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+  const lines = filtered().map((a) => cols.map((c) =>
+    cell(c === 'responMenit' ? (resp(a) !== null ? r1(resp(a)) : '') : c === 'durasiMenit' ? r1(mins(a.createdAt, a.closedAt || now)) : a[c])).join(','));
+  // BOM supaya Excel membaca UTF-8 dengan benar
+  const blob = new Blob(['﻿' + [cols.join(','), ...lines].join('\r\n')], { type: 'text/csv;charset=utf-8' });
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(blob);
+  link.download = `andon-${now.toISOString().slice(0, 10)}.csv`;
+  link.click();
+  URL.revokeObjectURL(link.href);
+});
+
+// ---------- Data ----------
 async function refresh() {
   try {
     const r = await fetch('/andon');
@@ -153,21 +519,9 @@ async function refresh() {
     $('conn').textContent = 'API tidak terhubung'; $('conn').className = 'conn bad';
   }
   render();
+  if (!$('viewHistory').hidden && document.activeElement?.tagName !== 'INPUT') renderHistory();
+  if (!$('viewAnalysis').hidden && document.activeElement?.tagName !== 'SELECT') renderAnalysis();
 }
-
-$('open').addEventListener('click', async (e) => {
-  const id = e.target.dataset && e.target.dataset.id;
-  if (!id) return;
-  const who = prompt(`Tutup ${id}. Ditangani oleh:`, 'Leader');
-  if (who === null) return;
-  const note = prompt('Catatan penanganan:', '') || '';
-  e.target.disabled = true;
-  await fetch(`/andon/${encodeURIComponent(id)}/close`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ handledBy: who || 'Leader', note: note || 'Ditangani via dashboard' }),
-  });
-  refresh();
-});
 
 refresh();
 setInterval(refresh, 3000);

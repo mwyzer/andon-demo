@@ -1,0 +1,213 @@
+{
+  "name": "Laporan Mingguan Andon (Pareto)",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 7 * * 1"
+            }
+          ]
+        }
+      },
+      "id": "w1",
+      "name": "Senin 07:00 WIB",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "weekly-report",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "id": "w2",
+      "name": "Webhook Mingguan (manual)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        400
+      ],
+      "webhookId": "andon-weekly-report"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "m1",
+              "name": "telegramChatId",
+              "value": "={{ $env.TELEGRAM_CHAT_ID || 'GANTI_DENGAN_CHAT_ID' }}",
+              "type": "string"
+            },
+            {
+              "id": "m2",
+              "name": "apiBase",
+              "value": "http://mock-api:3000",
+              "type": "string"
+            },
+            {
+              "id": "m3",
+              "name": "days",
+              "value": "={{ Number($json.query?.days ?? 7) }}",
+              "type": "number"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "w3",
+      "name": "Config Mingguan",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        240,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.apiBase }}/andon",
+        "options": {}
+      },
+      "id": "w4",
+      "name": "Ambil Data Andon",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        480,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const cfg = $('Config Mingguan').first().json;\nconst days = cfg.days || 7;\nconst now = Date.now();\nconst from = now - days * 24 * 3600 * 1000;\nconst rows = $input.all().map(i => i.json)\n  .filter(a => a && a.id && new Date(a.createdAt).getTime() >= from)\n  .map(a => {\n    const start = new Date(a.createdAt).getTime();\n    const end = a.closedAt ? new Date(a.closedAt).getTime() : now;\n    return { ...a, min: (end - start) / 60000, respMin: a.ackAt ? (new Date(a.ackAt).getTime() - start) / 60000 : null };\n  });\n\nconst fmtD = (ms) => new Date(ms).toLocaleDateString('id-ID', { timeZone: 'Asia/Jakarta', day: '2-digit', month: 'short' });\nconst r1 = (x) => Math.round(x * 10) / 10;\nconst total = rows.reduce((s, r) => s + r.min, 0);\nconst closed = rows.filter(r => r.status === 'closed');\nconst mttr = closed.length ? closed.reduce((s, r) => s + r.min, 0) / closed.length : 0;\nconst resp = rows.filter(r => r.respMin !== null);\nconst avgResp = resp.length ? resp.reduce((s, r) => s + r.respMin, 0) / resp.length : 0;\n\n// Pareto per masalah (menit downtime)\nconst m = {};\nfor (const r of rows) { m[r.problem] = m[r.problem] || { name: r.problem, count: 0, min: 0 }; m[r.problem].count++; m[r.problem].min += r.min; }\nlet cum = 0;\nconst pareto = Object.values(m).sort((a, b) => b.min - a.min).map(p => { cum += p.min; return { ...p, min: r1(p.min), cumPct: total ? Math.round(cum / total * 100) : 0 }; });\nconst vital = pareto.filter((p, i) => i === 0 || pareto[i - 1].cumPct < 80);\n\n// per kategori 4M\nconst cat = {};\nfor (const r of rows) { const k = r.category || '-'; cat[k] = (cat[k] || 0) + r.min; }\nconst cats = Object.entries(cat).sort((a, b) => b[1] - a[1]);\n\nconst short = (s) => s.length > 22 ? s.slice(0, 21) + '…' : s;\nconst chart = {\n  type: 'bar',\n  data: {\n    labels: pareto.map(p => short(p.name)),\n    datasets: [\n      { type: 'line', label: 'Kumulatif %', data: pareto.map(p => p.cumPct), yAxisID: 'pct', borderColor: '#e5484d', backgroundColor: '#e5484d', fill: false, lineTension: 0 },\n      { type: 'bar', label: 'Downtime (menit)', data: pareto.map(p => p.min), yAxisID: 'min', backgroundColor: '#3b6fd8' },\n    ],\n  },\n  options: {\n    title: { display: true, text: 'Pareto Downtime Andon ' + fmtD(from) + ' – ' + fmtD(now) },\n    scales: {\n      yAxes: [\n        { id: 'min', position: 'left', ticks: { beginAtZero: true }, scaleLabel: { display: true, labelString: 'Menit' } },\n        { id: 'pct', position: 'right', ticks: { min: 0, max: 100 }, gridLines: { display: false }, scaleLabel: { display: true, labelString: 'Kumulatif %' } },\n      ],\n      xAxes: [{ ticks: { autoSkip: false, maxRotation: 45, minRotation: 30 } }],\n    },\n    annotation: { annotations: [{ type: 'line', mode: 'horizontal', scaleID: 'pct', value: 80, borderColor: '#999', borderDash: [6, 4], borderWidth: 1 }] },\n  },\n};\n\nlet caption = '📈 LAPORAN MINGGUAN ANDON\\n' + fmtD(from) + ' – ' + fmtD(now) + ' (' + days + ' hari)\\n\\n';\nif (!rows.length) {\n  caption += '✅ Tidak ada andon pada periode ini.';\n} else {\n  caption += 'Total: ' + rows.length + ' andon · ' + r1(total) + ' menit downtime\\n';\n  caption += 'MTTR: ' + r1(mttr) + ' mnt · Respon rata-rata: ' + r1(avgResp) + ' mnt\\n\\n';\n  caption += '🎯 Vital few (≈80% downtime):\\n' + vital.map((p, i) => (i + 1) + '. ' + p.name + ' – ' + p.min + ' mnt (' + p.count + 'x)').join('\\n');\n  caption += '\\n\\n🧩 4M: ' + cats.map(([k, v]) => k + ' ' + (total ? Math.round(v / total * 100) : 0) + '%').join(' · ');\n}\nif (caption.length > 1000) caption = caption.slice(0, 997) + '…';\n\nreturn [{ json: { caption, total: rows.length, chart } }];"
+      },
+      "id": "w5",
+      "name": "Hitung Pareto",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://quickchart.io/chart/create",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ chart: $json.chart, width: 900, height: 500, backgroundColor: 'white', format: 'png', version: '2' }) }}",
+        "options": {}
+      },
+      "id": "w6",
+      "name": "Buat Grafik (QuickChart)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        960,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "sendPhoto",
+        "chatId": "={{ $('Config Mingguan').first().json.telegramChatId }}",
+        "file": "={{ $json.url }}",
+        "additionalFields": {
+          "caption": "={{ $('Hitung Pareto').first().json.caption }}"
+        }
+      },
+      "id": "w7",
+      "name": "Telegram Pareto",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1200,
+        300
+      ]
+    }
+  ],
+  "connections": {
+    "Senin 07:00 WIB": {
+      "main": [
+        [
+          {
+            "node": "Config Mingguan",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook Mingguan (manual)": {
+      "main": [
+        [
+          {
+            "node": "Config Mingguan",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config Mingguan": {
+      "main": [
+        [
+          {
+            "node": "Ambil Data Andon",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ambil Data Andon": {
+      "main": [
+        [
+          {
+            "node": "Hitung Pareto",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Hitung Pareto": {
+      "main": [
+        [
+          {
+            "node": "Buat Grafik (QuickChart)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buat Grafik (QuickChart)": {
+      "main": [
+        [
+          {
+            "node": "Telegram Pareto",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Jakarta"
+  },
+  "pinData": {}
+}
