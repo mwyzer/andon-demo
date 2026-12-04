@@ -9,6 +9,17 @@ Webhook → Config → Simpan Andon → Telegram L1 → Wait → Cek Status → 
                                                                           └tidak→ Telegram Selesai ←────────────┘tidak
 ```
 
+## Stack
+
+| Komponen | Teknologi | Keterangan |
+| --- | --- | --- |
+| Orkestrasi | Docker Compose | 2 service: `n8n` & `mock-api`, timezone `Asia/Jakarta` |
+| Workflow automation | n8n (`docker.n8n.io/n8nio/n8n`) | Port 5678, data tersimpan di volume `n8n_data` |
+| Mock Andon API | Node.js 20 (`node:20-alpine`), modul `http` bawaan | Port 3000, tanpa dependency, data in-memory (`mock-andon-api.js`) |
+| Notifikasi | Telegram Bot API | Eskalasi L1/L2/L3 & laporan downtime |
+| AI | Google Gemini (`models/gemini-3.1-flash-lite`) via n8n | Klasifikasi 4M & analisis laporan |
+| Tools demo | PowerShell (`seed-demo.ps1`), REST Client VS Code (`test-requests.http`) | Isi data demo & uji endpoint |
+
 ## Menjalankan
 ```powershell
 cd andon-demo
