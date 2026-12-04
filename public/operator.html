@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Panel Operator — Tarik Andon</title>
+<style>
+  :root { --bg: #0f1216; --panel: #171b21; --line: #262c35; --text: #e7eaee; --muted: #8b95a3; --red: #e5484d; --ok: #2fb36d; }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; background: var(--bg); color: var(--text); font: 16px/1.4 system-ui, "Segoe UI", sans-serif;
+         display: flex; flex-direction: column; align-items: center; padding: 24px; }
+  header { width: 100%; max-width: 520px; display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 20px; }
+  h1 { font-size: 20px; margin: 0; }
+  a { color: var(--muted); }
+  form { width: 100%; max-width: 520px; display: grid; gap: 14px; }
+  label { display: grid; gap: 6px; font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+  select, input { font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px; }
+  .pull { margin-top: 18px; justify-self: center; width: 240px; height: 240px; border-radius: 50%; border: 10px solid #5a1c1f;
+          background: radial-gradient(circle at 35% 30%, #ff7b7f, var(--red) 55%, #9e2226); color: #fff;
+          font: 800 26px/1.1 system-ui, sans-serif; letter-spacing: .04em; cursor: pointer;
+          box-shadow: 0 10px 0 #6b1619, 0 18px 40px rgba(229,72,77,.35); transition: transform .08s, box-shadow .08s; }
+  .pull:active { transform: translateY(8px); box-shadow: 0 2px 0 #6b1619, 0 6px 20px rgba(229,72,77,.35); }
+  .pull:disabled { filter: grayscale(.7); cursor: wait; }
+  #msg { min-height: 48px; text-align: center; font-weight: 600; margin-top: 8px; }
+  #msg.ok { color: var(--ok); } #msg.err { color: var(--red); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Panel Operator</h1>
+  <a href="/">Dashboard →</a>
+</header>
+<form id="f">
+  <label>Line
+    <select name="line" id="line" required></select>
+  </label>
+  <label>Station
+    <select name="station" id="station" required></select>
+  </label>
+  <label>Masalah
+    <select name="problem" id="problem" required></select>
+  </label>
+  <label>Masalah lain (opsional, menggantikan pilihan di atas)
+    <input name="problemOther" placeholder="Tulis masalah…">
+  </label>
+  <label>Operator
+    <input name="operator" id="operator" placeholder="Nama operator" required>
+  </label>
+  <button class="pull" id="pull" type="submit">TARIK<br>ANDON</button>
+  <div id="msg"></div>
+</form>
+<script>
+const LINES = {
+  'Assembly Line 2': { stations: ['Torque Station 5', 'Part Supply', 'Final Inspection'], problems: ['Nutrunner torque NG', 'Material habis di line', 'Part cacat dari supplier'] },
+  'Welding Line 1':  { stations: ['Spot Weld Robot 1', 'Spot Weld Robot 3', 'Jig Station'], problems: ['Robot alarm - electrode tip aus', 'Hasil las tidak standar', 'Jig longgar'] },
+  'Press Line 3':    { stations: ['Stamping 400T', 'Blanking 200T'], problems: ['Die macet / misfeed', 'Burry pada part', 'Sensor safety trip'] },
+  'Paint Line 1':    { stations: ['Booth 1', 'Booth 2', 'Oven'], problems: ['Cacat cat / bintik debu', 'Tekanan udara drop', 'Suhu oven tidak stabil'] },
+};
+const $ = (id) => document.getElementById(id);
+const opts = (el, list) => { el.innerHTML = list.map((v) => `<option>${v}</option>`).join(''); };
+
+opts($('line'), Object.keys(LINES));
+function syncLine() { const l = LINES[$('line').value]; opts($('station'), l.stations); opts($('problem'), l.problems); }
+$('line').addEventListener('change', syncLine);
+syncLine();
+$('operator').value = localStorage.getItem('operator') || '';
+
+$('f').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const fd = new FormData(e.target);
+  const body = {
+    line: fd.get('line'), station: fd.get('station'),
+    problem: (fd.get('problemOther') || '').trim() || fd.get('problem'),
+    operator: fd.get('operator').trim(),
+  };
+  localStorage.setItem('operator', body.operator);
+  $('pull').disabled = true; $('msg').className = ''; $('msg').textContent = 'Mengirim…';
+  try {
+    const r = await fetch('/trigger', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error + (j.detail ? ' — ' + j.detail : ''));
+    $('msg').className = 'ok';
+    $('msg').textContent = `✔ Andon terkirim: ${body.line} / ${body.station}. Team Leader sudah dipanggil.`;
+    e.target.problemOther.value = '';
+  } catch (err) {
+    $('msg').className = 'err';
+    $('msg').textContent = '✖ Gagal: ' + err.message + ' (pastikan workflow eskalasi aktif di n8n)';
+  } finally {
+    setTimeout(() => { $('pull').disabled = false; }, 1500);
+  }
+});
+</script>
+</body>
+</html>

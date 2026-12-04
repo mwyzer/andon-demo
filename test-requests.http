@@ -37,3 +37,18 @@ Content-Type: application/json
   "handledBy": "Leader Andi",
   "note": "Ganti socket nutrunner, torque OK"
 }
+
+
+### 5) Tarik Andon lewat mock API -> n8n (sama seperti panel operator)
+POST http://localhost:3000/trigger
+Content-Type: application/json
+
+{
+  "line": "Paint Line 1",
+  "station": "Booth 2",
+  "problem": "Tekanan udara drop",
+  "operator": "Rina"
+}
+
+### 6) Hapus semua data Andon
+POST http://localhost:3000/andon/reset

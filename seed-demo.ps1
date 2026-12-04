@@ -1,11 +1,13 @@
 # Isi mock API dengan data andon 1 shift (8 jam terakhir) yang realistis untuk demo laporan.
 # Data dikirim langsung ke mock API, jadi TIDAK memicu notifikasi eskalasi Telegram.
-# Pakai: .\seed-demo.ps1            (reset data dulu: docker compose restart mock-api)
+# Pakai: .\seed-demo.ps1            (data lama dihapus dulu; tambah -Keep untuk mempertahankannya)
 #        .\seed-demo.ps1 -Report    (sekalian kirim laporan downtime ke Telegram)
-param([switch]$Report)
+param([switch]$Report, [switch]$Keep)
 
 $api = 'http://localhost:3000'
 $now = Get-Date
+
+if (-not $Keep) { Invoke-RestMethod -Method Post -Uri "$api/andon/reset" | Out-Null; Write-Host 'Data lama dihapus.' }
 
 # menitLalu = kapan andon ditarik; durasi = lama penanganan (menit); $null = masih open
 $data = @(

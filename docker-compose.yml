@@ -22,9 +22,14 @@ services:
       - "3000:3000"
     environment:
       - TZ=Asia/Jakarta
+      - TELEGRAM_BOT_TOKEN=${TELEGRAM_BOT_TOKEN:-}
+      - N8N_WEBHOOK_URL=http://n8n:5678/webhook/andon
     volumes:
       - ./mock-andon-api.js:/app/mock-andon-api.js:ro
+      - ./public:/app/public:ro
+      - andon_data:/app/data
     restart: unless-stopped
 
 volumes:
   n8n_data:
+  andon_data:
