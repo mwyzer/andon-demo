@@ -67,7 +67,7 @@ test('PIN membuka ack/produksi, tetapi tidak membuka reset', async () => {
 test('trigger tanpa PIN, tetapi ditolak dari situs lain', async () => {
   const b = '{"line":"L","station":"S","problem":"x"}';
   assert.equal(await status('POST', '/trigger', {}, b), 200);
-  assert.deepEqual(received, { token: 'wh', body: { line: 'L', station: 'S', problem: 'x', operator: '-' } });
+  assert.deepEqual(received, { token: 'wh', body: { line: 'L', station: 'S', problem: 'x', operator: '-', danger: false } });
   assert.equal(await status('POST', '/trigger', { Origin: `http://127.0.0.1:${PORT}` }, b), 200);
   assert.equal(await status('POST', '/trigger', { Origin: 'http://jahat.example' }, b), 403);
 });

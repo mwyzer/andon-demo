@@ -148,6 +148,13 @@ test('requestId yang sama tidak membuat andon ganda', async () => {
   assert.equal(b.body.id, a.body.id);
 });
 
+test('bahaya: dari tombol atau kata kunci; danger false tidak mematikan kata kunci', async () => {
+  const d = async (b) => (await api('POST', '/andon', b)).body.danger;
+  assert.equal(await d({ problem: 'apa saja', danger: true }), true);
+  assert.equal(await d({ problem: 'asap di panel', danger: false }), true);
+  assert.equal(await d({ problem: 'Jig longgar', danger: false }), false);
+});
+
 test('reset menghapus semua data & nomor urut', async () => {
   await api('POST', '/andon/reset');
   assert.equal((await api('GET', '/andon')).body.length, 0);

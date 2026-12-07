@@ -23,6 +23,21 @@
   .pull:disabled { filter: grayscale(.7); cursor: wait; }
   #msg { min-height: 48px; text-align: center; font-weight: 600; margin-top: 8px; }
   #msg.ok { color: var(--ok); } #msg.err { color: var(--red); }
+  .hazard { width: 100%; max-width: 520px; margin-bottom: 20px; padding: 10px; border: 0; border-radius: 12px; cursor: pointer;
+            background: repeating-linear-gradient(-45deg, #f5c400 0 16px, #111 16px 32px); }
+  .hazard span { display: block; padding: 14px; border-radius: 6px; background: #f5c400; color: #111; font: 800 26px/1.1 system-ui, sans-serif; }
+  dialog { width: min(560px, 100vw); max-width: none; max-height: 100vh; border: 6px solid #f5c400; border-radius: 12px; padding: 18px; background: #1b0d0e; color: var(--text); }
+  dialog::backdrop { background: rgba(0,0,0,.8); }
+  dialog h2 { margin: 0 0 12px; font-size: 22px; }
+  .loc, .kinds { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .loc select { font-size: 18px; font-weight: 700; width: 100%; }
+  .kinds { margin: 14px 0; }
+  .kinds button { min-height: 84px; border: 0; border-radius: 10px; background: #c62b30; color: #fff; font: 700 18px/1.2 system-ui, sans-serif; cursor: pointer; }
+  .kinds button:disabled { opacity: .45; }
+  #dCancel { width: 100%; padding: 14px; border: 1px solid var(--muted); border-radius: 8px; background: transparent; color: var(--text); font: inherit; cursor: pointer; }
+  #dMsg { font-weight: 700; font-size: 18px; text-align: center; margin: 0 0 12px; }
+  #dMsg:empty { display: none; }
+  #dMsg.ok { color: #5fe39b; } #dMsg.err { color: #111; background: #f5c400; padding: 10px; border-radius: 6px; }
 </style>
 </head>
 <body>
@@ -30,6 +45,24 @@
   <h1>Panel Operator</h1>
   <a href="/">Dashboard →</a>
 </header>
+<button class="hazard" id="danger" type="button"><span>⚠ BAHAYA</span></button>
+<dialog id="dlg" aria-labelledby="dTitle">
+  <h2 id="dTitle">⚠ Cek lokasi, lalu pilih bahayanya</h2>
+  <div class="loc">
+    <label>Line <select id="dLine"></select></label>
+    <label>Station <select id="dStation"></select></label>
+  </div>
+  <div class="kinds" id="kinds">
+    <button type="button" data-p="Kebakaran / asap">🔥 Kebakaran / asap</button>
+    <button type="button" data-p="Orang cedera / pingsan">🚑 Orang cedera / pingsan</button>
+    <button type="button" data-p="Orang terjepit mesin">✋ Terjepit mesin</button>
+    <button type="button" data-p="Orang tersengat listrik">⚡ Tersengat listrik</button>
+    <button type="button" data-p="Bocor gas / tumpahan kimia">☣ Gas / bahan kimia</button>
+    <button type="button" data-p="Kondisi bahaya lain">⚠ Bahaya lain</button>
+  </div>
+  <p id="dMsg" role="alert"></p>
+  <button type="button" id="dCancel">Batal</button>
+</dialog>
 <form id="f">
   <label>Line
     <select name="line" id="line" required></select>
@@ -62,8 +95,44 @@ const opts = (el, list) => { el.innerHTML = list.map((v) => `<option>${v}</optio
 opts($('line'), Object.keys(LINES));
 function syncLine() { const l = LINES[$('line').value]; opts($('station'), l.stations); opts($('problem'), l.problems); }
 $('line').addEventListener('change', syncLine);
+// lokasi terakhir diingat per perangkat, supaya tablet di suatu line tidak mengirim lokasi line lain
+if (LINES[localStorage.getItem('line')]) $('line').value = localStorage.getItem('line');
 syncLine();
+if (LINES[$('line').value].stations.includes(localStorage.getItem('station'))) $('station').value = localStorage.getItem('station');
+function saveLoc() { localStorage.setItem('line', $('line').value); localStorage.setItem('station', $('station').value); }
+['line', 'station'].forEach((id) => $(id).addEventListener('change', saveLoc));
 $('operator').value = localStorage.getItem('operator') || '';
+
+// ---------- Tombol BAHAYA: 2 sentuhan, tanpa mengetik, langsung ke semua level ----------
+opts($('dLine'), Object.keys(LINES));
+const syncDanger = () => opts($('dStation'), LINES[$('dLine').value].stations);
+$('dLine').addEventListener('change', syncDanger);
+$('danger').addEventListener('click', () => {
+  $('dLine').value = $('line').value; syncDanger(); $('dStation').value = $('station').value;
+  $('dMsg').textContent = ''; $('dCancel').textContent = 'Batal';
+  $('dlg').showModal();
+});
+$('dCancel').addEventListener('click', () => $('dlg').close());
+$('kinds').addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-p]');
+  if (!b) return;
+  const all = [...$('kinds').children, $('dLine'), $('dStation')];
+  all.forEach((x) => { x.disabled = true; });
+  $('dMsg').className = ''; $('dMsg').textContent = 'Mengirim…';
+  const body = { line: $('dLine').value, station: $('dStation').value, problem: b.dataset.p, operator: $('operator').value.trim() || '-', danger: true };
+  try {
+    const r = await fetch('/trigger', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(25000) });
+    if (!r.ok) throw new Error((await r.json()).error);
+    $('dMsg').className = 'ok';
+    $('dMsg').textContent = `✔ Terkirim: ${body.problem} di ${body.line} / ${body.station}. Tetap di tempat aman.`;
+    $('dCancel').textContent = 'Tutup';
+    setTimeout(() => all.forEach((x) => { x.disabled = false; }), 3000); // cegah kirim ganda
+  } catch {
+    $('dMsg').className = 'err';
+    $('dMsg').textContent = '✖ BELUM TERKIRIM. Panggil Team Leader langsung, atau tekan lagi untuk mencoba ulang.';
+    all.forEach((x) => { x.disabled = false; });
+  }
+});
 
 $('f').addEventListener('submit', async (e) => {
   e.preventDefault();
