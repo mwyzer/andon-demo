@@ -45,13 +45,13 @@ const TTS_VOICE = (process.env.GEMINI_TTS_VOICE || 'Kore').trim();
 
 // ---------- Kategori 4M (aturan kata kunci: cepat & konsisten untuk notifikasi real-time) ----------
 const RULES = [
-  ['Material', /material|supplier|habis|stok|telat|kurang part|komponen/i],
-  ['Man', /operator|absen|tidak hadir|salah (pasang|ambil|input)|human|training/i],
+  ['Material', /material|supplier|habis|stok|telat|kurang part|part (belum|kurang|kosong)|komponen/i],
+  ['Man', /operator (tidak|tdk|sakit|izin|baru|belum|kurang|telat|terlambat|salah)|(kurang|tidak ada) (orang|operator)|absen|tidak hadir|salah (pasang|ambil|input)|human|training/i],
   ['Method', /setting|parameter|sop|prosedur|debu|kotor|kebersihan|burry|tidak standar|kualitas|cacat cat/i],
   ['Machine', /robot|alarm|mesin|die|sensor|torque|nutrunner|electrode|tip|kompresor|udara|listrik|oven|suhu|jig|tool|macet|misfeed|trip|error|bocor|rusak/i],
 ];
 // Andon berbahaya (keselamatan): dashboard memutar sirene + pengumuman 3x berturut-turut
-const DANGER = /\bapi\b|kebakaran|terbakar|asap|ledak|cedera|luka|kecelakaan|terjepit|tertimpa|jatuh dari|pingsan|tersengat|kesetrum|korsleting|percikan|bocor gas|gas bocor|bau gas|kimia|tumpahan|\bb3\b|oli tumpah/i;
+const DANGER = /\bapi\b|kebakaran|terbakar|asap|ledak|cedera|luka|kecelakaan|terjepit|tertimpa|jatuh dari|pingsan|tersengat|kesetrum|setrum|berdarah|terpeleset|terbentur|terpotong|korsleting|percikan|bocor gas|gas bocor|bau gas|kimia|tumpahan|\bb3\b|oli tumpah/i;
 const isDanger = (problem) => DANGER.test(problem || '');
 const PIC = { Machine: 'Maintenance', Material: 'PPIC / Gudang', Method: 'Engineering / QC', Man: 'Team Leader' };
 

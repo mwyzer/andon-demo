@@ -28,7 +28,7 @@ Status Andon: `open` (belum direspon) → `ack` (Leader menuju lokasi, eskalasi 
 | Workflow automation | n8n `3.4.2` (`docker.n8n.io/n8nio/n8n:3.4.2`) | Port 5678, data tersimpan di volume `n8n_data` |
 | Mock Andon API | Node.js 20 (`node:20-alpine`), modul bawaan | Port 3000, tanpa dependency (`mock-andon-api.js`); data disimpan di volume `andon_data` |
 | Notifikasi | Telegram Bot API | Eskalasi L1/L2/L3, tombol interaktif, catatan tindakan, laporan shift & mingguan |
-| AI | Google Gemini (`models/gemini-3.1-flash-lite`) via n8n | Klasifikasi 4M & analisis laporan shift |
+| AI | Google Gemini (`models/gemini-3.1-flash-lite`) via n8n | Analisis laporan shift & pesan suara |
 | Grafik | QuickChart (`quickchart.io`) | Grafik Pareto untuk laporan mingguan |
 | Web UI | HTML + JavaScript murni (`public/`) | Dashboard Andon live & panel operator, disajikan oleh mock API |
 | Tes | `node:test` (bawaan Node.js) | `tests/mock-api.test.js` |
@@ -126,7 +126,7 @@ Mock API mengklasifikasikan masalah dengan aturan kata kunci saat Andon dibuat, 
 | Method | Engineering / QC | setting, SOP, debu, burry, tidak standar |
 | Man | Team Leader | operator, absen, tidak hadir |
 
-Laporan shift tetap memakai Gemini untuk klasifikasi 4M (lebih fleksibel untuk teks bebas).
+Dashboard, laporan shift, dan laporan mingguan memakai kategori yang sama ini. Masalah yang tidak cocok aturan mana pun masuk **Machine**. Aturannya (termasuk deteksi bahaya) diuji di `tests/classify.test.js`; tambahkan contoh nyata dari lantai produksi di sana.
 
 ## Workflow 2 — Laporan Downtime per Shift
 
@@ -134,13 +134,15 @@ Rekap andon per shift dikirim ke Telegram: total andon, total downtime, MTTR, do
 
 ```
 Akhir Shift (07/15/23 WIB) ─┐
-                            ├→ Config Laporan → Ambil Data → Hitung Downtime → Klasifikasi 4M (Gemini) → Hitung 4M → Analisis AI (Gemini) → Telegram
+                            ├→ Config Laporan → Ambil Data → Ambil OEE → Hitung Downtime → Perlu Analisis? → Analisis AI (Gemini) → Telegram
 Webhook Laporan (manual) ───┘
 ```
 
 - Otomatis tiap 07:00, 15:00, 23:00 WIB (rekap 8 jam terakhir = 1 shift).
 - Manual: buka `http://localhost:5678/webhook/downtime-report` — tambah `?hours=24` untuk rekap 24 jam.
-- Node *Klasifikasi 4M (Gemini)* hanya mengelompokkan masalah; node *Hitung 4M* (Code) yang menjumlahkan menit & persentase, sehingga angkanya selalu tepat. Jika Gemini gagal, laporan angka tetap terkirim.
+- Node *Hitung Downtime* menghitung semua angka; Gemini hanya menafsirkannya. Konteks AI berisi persentase, pembanding periode sebelumnya, andon open, masalah berulang 7 hari, catatan tindakan, dan OEE terakhir.
+- Jika Gemini gagal, laporan angka tetap terkirim. Jika tidak ada andon, Gemini tidak dipanggil.
+- Andon open dari shift sebelumnya tetap ditampilkan.
 
 ## Workflow 3 — Laporan Mingguan (Pareto)
 
