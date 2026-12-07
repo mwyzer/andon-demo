@@ -2,7 +2,7 @@
 // Endpoint:
 //   GET  /health
 //   GET  /andon              -> daftar semua Andon
-//   POST /andon              -> buat Andon baru {line, station, problem, operator}; kategori 4M & PIC diisi otomatis
+//   POST /andon              -> buat Andon baru {line, station, problem, operator, danger}; kategori 4M & PIC diisi otomatis
 //   GET  /andon/:id          -> status satu Andon
 //   POST /andon/:id/ack      -> Andon diakui / sedang ditangani {by}  (status: ack, eskalasi berhenti)
 //   POST /andon/:id/close    -> tutup Andon {handledBy, note}
@@ -51,7 +51,7 @@ const RULES = [
   ['Machine', /robot|alarm|mesin|die|sensor|torque|nutrunner|electrode|tip|kompresor|udara|listrik|oven|suhu|jig|tool|macet|misfeed|trip|error|bocor|rusak/i],
 ];
 // Andon berbahaya (keselamatan): dashboard memutar sirene + pengumuman 3x berturut-turut
-const DANGER = /\bapi\b|kebakaran|terbakar|asap|ledak|cedera|luka|kecelakaan|terjepit|tertimpa|jatuh dari|pingsan|tersengat|kesetrum|setrum|berdarah|terpeleset|terbentur|terpotong|korsleting|percikan|bocor gas|gas bocor|bau gas|kimia|tumpahan|\bb3\b|oli tumpah/i;
+const DANGER = /kondisi bahaya|\bapi\b|kebakaran|terbakar|asap|ledak|cedera|luka|kecelakaan|terjepit|tertimpa|jatuh dari|pingsan|tersengat|kesetrum|setrum|berdarah|terpeleset|terbentur|terpotong|korsleting|percikan|bocor gas|gas bocor|bau gas|kimia|tumpahan|\bb3\b|oli tumpah/i;
 const isDanger = (problem) => DANGER.test(problem || '');
 const PIC = { Machine: 'Maintenance', Material: 'PPIC / Gudang', Method: 'Engineering / QC', Man: 'Team Leader' };
 
@@ -319,7 +319,7 @@ async function handle(req, res) {
       const r = await fetch(N8N_WEBHOOK, {
         method: 'POST',
         headers,
-        body: JSON.stringify({ line: clip(b.line), station: clip(b.station), problem: clip(b.problem), operator: clip(b.operator, '-') }),
+        body: JSON.stringify({ line: clip(b.line), station: clip(b.station), problem: clip(b.problem), operator: clip(b.operator, '-'), danger: b.danger === true }),
       });
       const text = await r.text();
       if (!r.ok) return send(res, 502, { error: `n8n membalas ${r.status}`, detail: text.slice(0, 300) });
@@ -378,7 +378,7 @@ async function handle(req, res) {
         operator: clip(b.operator, '-'),
         category,
         pic: PIC[category] || 'Team Leader',
-        danger: b.danger ?? isDanger(problem),
+        danger: b.danger === true || isDanger(problem), // tombol BAHAYA atau kata kunci
         status: 'open',
         createdAt: b.createdAt || new Date().toISOString(), // createdAt opsional: untuk seed data demo
         ackAt: null,

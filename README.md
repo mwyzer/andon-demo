@@ -17,7 +17,7 @@ Status Andon: `open` (belum direspon) → `ack` (Leader menuju lokasi, eskalasi 
 - **API Andon mati saat andon ditarik**: pemanggil webhook mendapat 503 (bukan "diterima") dan pesan darurat dikirim ke semua chat eskalasi.
 - **Telegram gagal**: dicoba 3x, lalu eskalasi tetap lanjut ke level berikutnya.
 - **Status tidak bisa dicek**: dianggap belum direspon, jadi eskalasi tetap jalan.
-- **Andon bahaya** (api, asap, cedera, dll.): L1, L2, dan L3 dikirim berturut-turut tanpa menunggu 1 menit.
+- **Andon bahaya** (dari tombol BAHAYA atau kata kunci api, asap, cedera, dll.): L1, L2, dan L3 dikirim berturut-turut tanpa menunggu 1 menit.
 - **Batasan**: jeda 1 menit disimpan n8n di memori; jika n8n restart saat menunggu, eskalasi andon itu terputus.
 
 ## Stack
@@ -45,7 +45,7 @@ docker compose ps
 
 - n8n: http://localhost:5678 (buat akun owner saat pertama kali)
 - **Dashboard Andon**: http://localhost:3000
-- **Panel operator**: http://localhost:3000/operator (tombol besar *TARIK ANDON* → webhook n8n)
+- **Panel operator**: http://localhost:3000/operator (tombol besar *TARIK ANDON* → webhook n8n; tombol **⚠ BAHAYA** → pilih jenis bahaya, langsung ke semua level)
 - Mock API: http://localhost:3000/health (menunjukkan apakah tombol Telegram & token webhook aktif)
 
 ## Konfigurasi `.env`

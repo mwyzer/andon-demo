@@ -141,6 +141,12 @@
               "name": "managerChatId",
               "value": "={{ $env.TELEGRAM_CHAT_ID_MANAGER || $env.TELEGRAM_CHAT_ID || 'GANTI_DENGAN_CHAT_ID' }}",
               "type": "string"
+            },
+            {
+              "id": "c10",
+              "name": "danger",
+              "value": "={{ $json.body.danger === true }}",
+              "type": "boolean"
             }
           ]
         },
@@ -161,7 +167,7 @@
         "url": "={{ $json.apiBase }}/andon",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ line: $json.line, station: $json.station, problem: $json.problem, operator: $json.operator, requestId: $json.requestId }) }}",
+        "jsonBody": "={{ JSON.stringify({ line: $json.line, station: $json.station, problem: $json.problem, operator: $json.operator, danger: $json.danger, requestId: $json.requestId }) }}",
         "options": {
           "timeout": 5000
         },
@@ -640,7 +646,7 @@
     {
       "parameters": {
         "chatId": "={{ $json.chat }}",
-        "text": "={{ [\n  '🆘 ANDON TANPA SISTEM — API Andon tidak bisa dihubungi',\n  'Line: ' + $('Config').first().json.line + ' / Station: ' + $('Config').first().json.station,\n  'Masalah: ' + $('Config').first().json.problem,\n  'Operator: ' + $('Config').first().json.operator,\n  'Tidak ada eskalasi otomatis. Segera ke lokasi!'\n].filter(Boolean).join('\\n').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') }}",
+        "text": "={{ [\n  $('Config').first().json.danger ? '⚠️⚠️ BAHAYA — KONDISI TIDAK AMAN ⚠️⚠️' : '',\n  '🆘 ANDON TANPA SISTEM — API Andon tidak bisa dihubungi',\n  'Line: ' + $('Config').first().json.line + ' / Station: ' + $('Config').first().json.station,\n  'Masalah: ' + $('Config').first().json.problem,\n  'Operator: ' + $('Config').first().json.operator,\n  'Tidak ada eskalasi otomatis. Segera ke lokasi!'\n].filter(Boolean).join('\\n').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') }}",
         "additionalFields": {
           "appendAttribution": false,
           "parse_mode": "HTML"
