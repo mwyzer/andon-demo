@@ -8,8 +8,10 @@ param([switch]$Report, [switch]$Keep, [switch]$Week)
 
 $api = 'http://localhost:3000'
 $now = Get-Date
+$m = Select-String "$PSScriptRoot\.env" -Pattern '^ANDON_API_TOKEN=(.*)' -ErrorAction SilentlyContinue
+$auth = @{ 'X-Api-Token' = if ($m) { $m.Matches.Groups[1].Value.Trim() } else { '' } }
 
-if (-not $Keep) { Invoke-RestMethod -Method Post -Uri "$api/andon/reset" | Out-Null; Write-Host 'Data lama dihapus.' }
+if (-not $Keep) { Invoke-RestMethod -Method Post -Headers $auth -Uri "$api/andon/reset" | Out-Null; Write-Host 'Data lama dihapus.' }
 
 # menitLalu = kapan andon ditarik; durasi = lama penanganan (menit); $null = masih open
 $data = @(
@@ -43,23 +45,40 @@ if ($Week) {
 foreach ($d in $data) {
   $created = $now.AddMinutes(-$d.menitLalu).ToUniversalTime().ToString('o')
   $body = @{ line=$d.line; station=$d.station; problem=$d.problem; operator=$d.operator; createdAt=$created } | ConvertTo-Json
-  $a = Invoke-RestMethod -Method Post -Uri "$api/andon" -ContentType 'application/json' -Body $body
+  $a = Invoke-RestMethod -Method Post -Headers $auth -Uri "$api/andon" -ContentType 'application/json' -Body $body
   # waktu respon (Leader tiba di lokasi): default 2 menit, maksimal sebelum ditutup
   $ack = if ($d.ack) { $d.ack } elseif ($d.durasi) { [Math]::Min(2, $d.durasi - 1) } else { $null }
   if ($null -ne $d.durasi) {
     $closed = $now.AddMinutes(-$d.menitLalu + $d.durasi).ToUniversalTime().ToString('o')
     $ackAt = $now.AddMinutes(-$d.menitLalu + $ack).ToUniversalTime().ToString('o')
     $cb = @{ handledBy=$d.by; note=$d.note; closedAt=$closed; ackAt=$ackAt } | ConvertTo-Json
-    Invoke-RestMethod -Method Post -Uri "$api/andon/$($a.id)/close" -ContentType 'application/json' -Body $cb | Out-Null
+    Invoke-RestMethod -Method Post -Headers $auth -Uri "$api/andon/$($a.id)/close" -ContentType 'application/json' -Body $cb | Out-Null
     if (-not $Week -or $d.menitLalu -lt 1440) { Write-Host "$($a.id)  $($d.line) - $($d.problem)  [closed, $($d.durasi) mnt]" }
   } elseif ($null -ne $ack) {
     $ackAt = $now.AddMinutes(-$d.menitLalu + $ack).ToUniversalTime().ToString('o')
-    Invoke-RestMethod -Method Post -Uri "$api/andon/$($a.id)/ack" -ContentType 'application/json' -Body (@{ by=$d.ackBy; ackAt=$ackAt } | ConvertTo-Json) | Out-Null
+    Invoke-RestMethod -Method Post -Headers $auth -Uri "$api/andon/$($a.id)/ack" -ContentType 'application/json' -Body (@{ by=$d.ackBy; ackAt=$ackAt } | ConvertTo-Json) | Out-Null
     Write-Host "$($a.id)  $($d.line) - $($d.problem)  [DITANGANI $($d.ackBy)]"
   } else {
     Write-Host "$($a.id)  $($d.line) - $($d.problem)  [OPEN]"
   }
 }
+# Hasil produksi untuk tab OEE: 1 shift terakhir; dengan -Week juga 3 shift/hari untuk 6 hari sebelumnya
+$rndProd = [Random]::new(7)
+$cycle = [ordered]@{ 'Assembly Line 2'=60; 'Welding Line 1'=45; 'Press Line 3'=12; 'Paint Line 1'=90 }
+$shiftSelesai = @(0)   # menit lalu
+if ($Week) { $shiftSelesai += foreach ($hari in 1..6) { foreach ($s in 0..2) { $hari * 1440 + $s * 480 } } }
+$jumlahProd = 0
+foreach ($selesai in $shiftSelesai) {
+  foreach ($line in $cycle.Keys) {
+    # 450 menit terencana (8 jam - istirahat 30 menit), output 72-86% dari kapasitas ideal, reject 1-4%
+    $total = [int][Math]::Floor(450 * 60 / $cycle[$line] * $rndProd.Next(72, 87) / 100)
+    $prod = @{ line=$line; total=$total; reject=[int][Math]::Round($total * $rndProd.Next(1, 5) / 100); breakMin=30; cycleSec=$cycle[$line]
+      start=$now.AddMinutes(-$selesai - 480).ToUniversalTime().ToString('o'); end=$now.AddMinutes(-$selesai).ToUniversalTime().ToString('o') } | ConvertTo-Json
+    try { Invoke-RestMethod -Method Post -Headers $auth -Uri "$api/production" -ContentType 'application/json' -Body $prod | Out-Null; $jumlahProd++ }
+    catch { Write-Warning "Produksi $line dilewati: $($_.ErrorDetails.Message)" }  # mis. -Keep: periode sudah terisi
+  }
+}
+Write-Host "$jumlahProd catatan produksi (OEE) dibuat."
 if ($Week) { Write-Host "Total $($data.Count) andon (7 hari)." }
 if ($Report) {
   Write-Host "`nMengirim laporan downtime ke Telegram..."

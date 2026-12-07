@@ -6,11 +6,19 @@ Begitu Leader klik **👀 Saya ke lokasi** atau **✅ Tangani**, eskalasi berhen
 
 ```
 Webhook → Token Valid? ─tidak→ 401
-              └ya→ Balas OK → Config → Simpan Andon → Telegram L1 (ke PIC) → Wait → Cek Status → open? ─ya→ Telegram L2 → Wait → Cek → open? ─ya→ Telegram L3
+              └ya→ Config → Simpan Andon (gagal → 503 + Telegram darurat) → Balas OK → Telegram L1 (Leader + PIC) → Wait → Cek Status → open? ─ya→ Telegram L2 → Wait → Cek → open? ─ya→ Telegram L3
                                                                                                └tidak→ Telegram Update ←───────────────┘tidak
 ```
 
 Status Andon: `open` (belum direspon) → `ack` (Leader menuju lokasi, eskalasi berhenti) → `closed` (selesai, ada catatan tindakan).
+
+## Perilaku saat ada gangguan
+
+- **API Andon mati saat andon ditarik**: pemanggil webhook mendapat 503 (bukan "diterima") dan pesan darurat dikirim ke semua chat eskalasi.
+- **Telegram gagal**: dicoba 3x, lalu eskalasi tetap lanjut ke level berikutnya.
+- **Status tidak bisa dicek**: dianggap belum direspon, jadi eskalasi tetap jalan.
+- **Andon bahaya** (api, asap, cedera, dll.): L1, L2, dan L3 dikirim berturut-turut tanpa menunggu 1 menit.
+- **Batasan**: jeda 1 menit disimpan n8n di memori; jika n8n restart saat menunggu, eskalasi andon itu terputus.
 
 ## Stack
 
@@ -20,7 +28,7 @@ Status Andon: `open` (belum direspon) → `ack` (Leader menuju lokasi, eskalasi 
 | Workflow automation | n8n `3.4.2` (`docker.n8n.io/n8nio/n8n:3.4.2`) | Port 5678, data tersimpan di volume `n8n_data` |
 | Mock Andon API | Node.js 20 (`node:20-alpine`), modul bawaan | Port 3000, tanpa dependency (`mock-andon-api.js`); data disimpan di volume `andon_data` |
 | Notifikasi | Telegram Bot API | Eskalasi L1/L2/L3, tombol interaktif, catatan tindakan, laporan shift & mingguan |
-| AI | Google Gemini (`models/gemini-3.1-flash-lite`) via n8n | Klasifikasi 4M & analisis laporan shift |
+| AI | Google Gemini (`models/gemini-3.1-flash-lite`) via n8n | Analisis laporan shift & pesan suara |
 | Grafik | QuickChart (`quickchart.io`) | Grafik Pareto untuk laporan mingguan |
 | Web UI | HTML + JavaScript murni (`public/`) | Dashboard Andon live & panel operator, disajikan oleh mock API |
 | Tes | `node:test` (bawaan Node.js) | `tests/mock-api.test.js` |
@@ -46,8 +54,12 @@ docker compose ps
 | --- | --- |
 | `TELEGRAM_BOT_TOKEN` | Token bot (@BotFather). Dipakai mock API untuk tombol 👀/✅ dan catatan tindakan. Kosong = tombol tidak aktif. |
 | `TELEGRAM_CHAT_ID` | Chat utama (Leader, Supervisor, Manager, laporan). Cara mendapatkan: kirim pesan ke bot, buka `https://api.telegram.org/bot<TOKEN>/getUpdates`, ambil `chat.id`. |
-| `TELEGRAM_CHAT_ID_MACHINE` / `_MATERIAL` / `_METHOD` / `_MAN` | Opsional: notifikasi L1 dikirim ke chat PIC sesuai kategori 4M. Kosong = ke `TELEGRAM_CHAT_ID`. |
+| `TELEGRAM_CHAT_ID_MACHINE` / `_MATERIAL` / `_METHOD` / `_MAN` | Opsional: notifikasi L1 juga dikirim ke chat PIC sesuai kategori 4M, selain ke `TELEGRAM_CHAT_ID`. |
+| `TELEGRAM_CHAT_ID_SUPERVISOR` / `_MANAGER` | Opsional: chat untuk L2 / L3. Kosong = ke `TELEGRAM_CHAT_ID`. |
 | `ANDON_WEBHOOK_TOKEN` | Token rahasia webhook Andon (header `X-Andon-Token`). Kosong = webhook terbuka. |
+| `ANDON_API_TOKEN` | **Wajib.** Token n8n & skrip ke API Andon (header `X-Api-Token`). |
+| `ANDON_PIN` | **Wajib.** PIN untuk merespon/menutup andon & input produksi di dashboard, cukup sekali per perangkat. |
+| `N8N_BIND` / `ANDON_BIND` | Opsional: alamat port. Default `127.0.0.1` (n8n) dan `0.0.0.0` (dashboard & panel operator). |
 
 `.env` tidak ikut di-commit. Setelah mengubahnya, jalankan `docker compose up -d` lagi.
 
@@ -74,8 +86,9 @@ Invoke-RestMethod -Method Post -Uri http://localhost:5678/webhook/andon -Headers
 - **Skenario C (ditutup + catatan)**: klik **✅ Tangani** di Telegram → bot bertanya *"Apa tindakan yang dilakukan?"* → balas (reply) pesan itu → catatan tersimpan dan muncul di dashboard & laporan.
 - Lewat API:
   ```powershell
-  Invoke-RestMethod -Method Post http://localhost:3000/andon/ANDON-0001/ack   -ContentType application/json -Body '{"by":"Leader Andi"}'
-  Invoke-RestMethod -Method Post http://localhost:3000/andon/ANDON-0001/close -ContentType application/json -Body '{"handledBy":"Leader Andi","note":"Ganti socket"}'
+  $api = @{ 'X-Api-Token' = (Select-String .env -Pattern '^ANDON_API_TOKEN=(.*)').Matches.Groups[1].Value }
+  Invoke-RestMethod -Method Post http://localhost:3000/andon/ANDON-0001/ack -Headers $api   -ContentType application/json -Body '{"by":"Leader Andi"}'
+  Invoke-RestMethod -Method Post http://localhost:3000/andon/ANDON-0001/close -Headers $api -ContentType application/json -Body '{"handledBy":"Leader Andi","note":"Ganti socket"}'
   ```
 
 ## Dashboard
@@ -84,7 +97,23 @@ Invoke-RestMethod -Method Post -Uri http://localhost:5678/webhook/andon -Headers
 - **🔊 Suara**: bunyi *beep* saat ada andon baru dan sirene saat andon mencapai L3. Klik tombolnya sekali untuk mengaktifkan (aturan browser).
 - **⛶ Mode TV**: layar penuh dengan tampilan lebih besar untuk TV di lantai produksi.
 - **Analisis**: grafik live per periode (24 jam / 7 hari / 30 hari) dan line: Pareto downtime per masalah dengan persentase kumulatif & batas *vital few* 80%, downtime per kategori 4M (dengan PIC), per line, dan tren per jam/hari. Arahkan kursor ke batang untuk detail.
+- **OEE**: OEE, Availability, Performance, Quality per periode & line, waktu yang hilang, tren, dan formulir hasil produksi (lihat [OEE](#oee)).
 - **Riwayat**: filter per tanggal, line, kategori 4M, status, dan teks; ringkasan downtime/respon/MTTR; **⬇ Ekspor CSV** (bisa dibuka di Excel).
+
+## OEE
+
+OEE = Availability × Performance × Quality, dengan target 85%.
+
+| Faktor | Rumus | Sumber data |
+| --- | --- | --- |
+| Availability | (waktu terencana − downtime) ÷ waktu terencana | Andon pada line & periode yang sama; andon bersamaan dihitung sekali |
+| Performance | (total × cycle time ideal) ÷ waktu jalan | Input hasil produksi |
+| Quality | (total − reject) ÷ total | Input hasil produksi |
+
+- Waktu terencana = selesai − mulai − istirahat. Gabungan beberapa line/shift dibobot menurut waktu, bukan rata-rata persen.
+- Semua andon dianggap menghentikan line selama andon belum ditutup.
+- Input lewat tab OEE atau `POST /production` (`line`, `start`, `end`, `total`, `reject`, `breakMin`, `cycleSec`).
+- Cycle time bawaan di `CYCLE_SEC` (`mock-andon-api.js`) hanya contoh; sesuaikan dengan standar pabrik.
 
 ## Kategori 4M & PIC
 
@@ -97,7 +126,7 @@ Mock API mengklasifikasikan masalah dengan aturan kata kunci saat Andon dibuat, 
 | Method | Engineering / QC | setting, SOP, debu, burry, tidak standar |
 | Man | Team Leader | operator, absen, tidak hadir |
 
-Laporan shift tetap memakai Gemini untuk klasifikasi 4M (lebih fleksibel untuk teks bebas).
+Dashboard, laporan shift, dan laporan mingguan memakai kategori yang sama ini. Masalah yang tidak cocok aturan mana pun masuk **Machine**. Aturannya (termasuk deteksi bahaya) diuji di `tests/classify.test.js`; tambahkan contoh nyata dari lantai produksi di sana.
 
 ## Workflow 2 — Laporan Downtime per Shift
 
@@ -105,13 +134,15 @@ Rekap andon per shift dikirim ke Telegram: total andon, total downtime, MTTR, do
 
 ```
 Akhir Shift (07/15/23 WIB) ─┐
-                            ├→ Config Laporan → Ambil Data → Hitung Downtime → Klasifikasi 4M (Gemini) → Hitung 4M → Analisis AI (Gemini) → Telegram
+                            ├→ Config Laporan → Ambil Data → Ambil OEE → Hitung Downtime → Perlu Analisis? → Analisis AI (Gemini) → Telegram
 Webhook Laporan (manual) ───┘
 ```
 
 - Otomatis tiap 07:00, 15:00, 23:00 WIB (rekap 8 jam terakhir = 1 shift).
 - Manual: buka `http://localhost:5678/webhook/downtime-report` — tambah `?hours=24` untuk rekap 24 jam.
-- Node *Klasifikasi 4M (Gemini)* hanya mengelompokkan masalah; node *Hitung 4M* (Code) yang menjumlahkan menit & persentase, sehingga angkanya selalu tepat. Jika Gemini gagal, laporan angka tetap terkirim.
+- Node *Hitung Downtime* menghitung semua angka; Gemini hanya menafsirkannya. Konteks AI berisi persentase, pembanding periode sebelumnya, andon open, masalah berulang 7 hari, catatan tindakan, dan OEE terakhir.
+- Jika Gemini gagal, laporan angka tetap terkirim. Jika tidak ada andon, Gemini tidak dipanggil.
+- Andon open dari shift sebelumnya tetap ditampilkan.
 
 ## Workflow 3 — Laporan Mingguan (Pareto)
 
@@ -134,7 +165,7 @@ Webhook Mingguan (manual) ─┘
 .\seed-demo.ps1 -Week -Report   # + data 6 hari sebelumnya, kirim laporan shift & Pareto mingguan
 ```
 
-Seed menghapus data lama (tambah `-Keep` untuk mempertahankannya) dan tidak memicu notifikasi eskalasi.
+Seed juga mengisi hasil produksi contoh untuk tab OEE. Seed menghapus data lama, termasuk hasil produksi (tambah `-Keep` untuk mempertahankannya) dan tidak memicu notifikasi eskalasi.
 
 **Perhitungan**: durasi = `closedAt − createdAt` (andon yang belum closed dihitung sampai sekarang); waktu respon = `ackAt − createdAt`; MTTR = rata-rata durasi andon closed.
 
@@ -151,11 +182,14 @@ Menjalankan mock API di port & file data sementara (tidak mengganggu container),
 - Webhook Andon menolak request tanpa header `X-Andon-Token` yang benar (HTTP 401) jika `ANDON_WEBHOOK_TOKEN` diisi. Panel operator mengirim token dari server, jadi token tidak terlihat di browser.
 - Chat ID & token dibaca dari `.env` (`$env.*` di n8n, diaktifkan lewat `N8N_BLOCK_ENV_ACCESS_IN_NODE=false`), tidak disimpan di file workflow.
 - Versi image n8n dikunci; naikkan versi secara sadar dengan mengubah tag di `docker-compose.yml`.
-- Webhook laporan (`downtime-report`, `weekly-report`) dan mock API masih terbuka tanpa autentikasi — cukup untuk demo lokal, jangan dibuka ke internet.
+- API Andon: reset & pembuatan andon langsung perlu `X-Api-Token`; respon, tutup, dan input produksi perlu PIN atau token. Permintaan tulis dari situs lain ditolak.
+- **Sengaja tanpa PIN**: menarik andon dari panel operator (`/trigger`), supaya tidak terhalang saat darurat, dan membaca dashboard.
+- n8n (termasuk webhook laporan yang tanpa autentikasi) hanya bisa dibuka dari PC ini, kecuali `N8N_BIND` diubah.
+- Dashboard memakai HTTP biasa: pakai di jaringan internal tepercaya, jangan dibuka ke internet.
 
 ## Catatan
 
 - Di dalam Docker, n8n memanggil API lewat `http://mock-api:3000` (bukan localhost).
-- Data mock API disimpan di volume `andon_data` (tetap ada saat restart). Hapus dengan `POST /andon/reset` atau `docker compose down -v`.
+- Data mock API disimpan di volume `andon_data` (tetap ada saat restart). Hapus dengan `POST /andon/reset` (perlu `X-Api-Token`) atau `docker compose down -v`.
 - Tombol Telegram memakai *long polling*; tidak aktif jika bot memakai webhook (mis. node *Telegram Trigger*).
 - Stop: `docker compose down` (tambah `-v` untuk hapus data n8n & andon).
