@@ -87,19 +87,40 @@
   #tip b { display: block; margin-bottom: 2px; }
   @media (max-width: 1000px) { .grid2 { grid-template-columns: 1fr; } }
   [hidden] { display: none !important; }
-  body.tv header .hide-tv, body.tv #viewHistory, body.tv #viewAnalysis { display: none !important; }
+  body.tv header .hide-tv, body.tv #viewHistory, body.tv #viewAnalysis, body.tv #viewOee { display: none !important; }
   body.tv .clock { font-size: 30px; }
   body.tv .tile .name { font-size: 24px; }
   body.tv .stat b { font-size: 40px; }
   @media (max-width: 900px) { .stats { grid-template-columns: repeat(2, 1fr); } }
+  /* ---------- OEE ---------- */
+  .meter { position: relative; height: 14px; min-width: 120px; background: var(--line); border-radius: 0 4px 4px 0; }
+  .meter .bar { height: 14px; background: var(--series); border-radius: 0 4px 4px 0; }
+  .meter i { position: absolute; left: 85%; top: -4px; bottom: -4px; border-left: 2px dashed var(--text); }
+  #oTrend .bar { position: absolute; bottom: 0; }
+  #oTrend .c .top { position: absolute; bottom: 6px; margin: 0; color: #06101c; font-weight: 700; }
+  #oTrend .goal { position: absolute; bottom: 85%; left: 0; right: -2px; border-top: 1px dashed var(--muted); }
+  #oForm input { width: 130px; } #oForm input[type=datetime-local] { width: auto; }
+  #oMsg.bad, #oWarn { color: var(--l1); }
+  .scroll { overflow-x: auto; }
+  #sound.blink { animation: soundBlink 1s steps(2) infinite; }
+  @keyframes soundBlink { 50% { opacity: .45; } }
+  .danger { color: #fff; background: #d00; padding: 1px 6px; border-radius: 4px; }
+  /* Alert Andon berbahaya: seluruh layar merah berkedip + banner, sampai Andon direspon/ditutup */
+  body.danger-alert { background: #7a0000; animation: dangerBg 1s steps(2) infinite; }
+  @keyframes dangerBg { 50% { background: #d00000; } }
+  #dangerBanner { position: sticky; top: 0; z-index: 50; background: #d00000; color: #fff; text-align: center;
+    padding: 14px 16px; font-weight: 800; font-size: clamp(18px, 3vw, 34px); letter-spacing: .5px; border-bottom: 4px solid #fff; }
+  #dangerBanner small { display: block; font-size: .55em; font-weight: 600; opacity: .95; }
 </style>
 </head>
 <body>
+<div id="dangerBanner" hidden></div>
 <header>
   <h1>Andon Board</h1>
   <nav class="hide-tv">
     <button class="on" data-view="live">Live</button>
     <button data-view="analysis">Analisis</button>
+    <button data-view="oee">OEE</button>
     <button data-view="history">Riwayat</button>
   </nav>
   <a class="hide-tv" href="/operator">Panel operator →</a>
@@ -178,6 +199,60 @@
   </section>
 </main>
 
+<main id="viewOee" hidden>
+  <div class="filters" style="margin:0">
+    <label>Periode <select id="oDays"><option value="1">24 jam</option><option value="7" selected>7 hari</option><option value="30">30 hari</option></select></label>
+    <label>Line <select id="oLine"><option value="">Semua</option></select></label>
+  </div>
+  <section class="stats" style="grid-template-columns: repeat(auto-fit, minmax(200px, 1fr))">
+    <div class="stat"><b id="oOee">–</b><span id="oOeeSub">OEE</span></div>
+    <div class="stat"><b id="oA">–</b><span>Availability · waktu jalan ÷ waktu terencana</span></div>
+    <div class="stat"><b id="oP">–</b><span>Performance · waktu ideal ÷ waktu jalan</span></div>
+    <div class="stat"><b id="oQ">–</b><span>Quality · produk baik ÷ total produk</span></div>
+  </section>
+  <p class="summary" id="oWarn" style="margin:0" hidden>⚠ Performance di atas 100%: cek cycle time ideal, jumlah produksi, atau andon yang terlambat ditutup.</p>
+  <section class="card">
+    <h3>OEE per line</h3>
+    <p class="hint">Garis putus-putus = target 85%. Semua durasi andon dihitung sebagai line berhenti.</p>
+    <div class="scroll"><table>
+      <thead><tr><th>Line</th><th style="width:30%">0–100%</th><th>OEE</th><th>Status</th><th>Availability</th><th>Performance</th><th>Quality</th><th>Produksi / reject</th></tr></thead>
+      <tbody id="oLines"></tbody>
+    </table></div>
+  </section>
+  <div class="grid2">
+    <section class="card">
+      <h3>Waktu yang hilang</h3>
+      <p class="hint">Menit produksi yang hilang dan persentasenya dari waktu terencana.</p>
+      <div class="hbar" id="oLoss"></div>
+    </section>
+    <section class="card">
+      <h3 id="oTrendTitle">OEE per hari</h3>
+      <p class="hint">Skala 0–100%, garis putus-putus = target 85%. Kosong = belum ada data produksi.</p>
+      <div class="cols" id="oTrend"></div>
+      <div class="colx" id="oTrendX"></div>
+    </section>
+  </div>
+  <section class="card">
+    <h3>Input hasil produksi</h3>
+    <p class="hint">Isi sekali per line setiap akhir shift. Total termasuk reject.</p>
+    <form class="filters" id="oForm">
+      <label>Line <input name="line" list="oLineList" required></label><datalist id="oLineList"></datalist>
+      <label>Mulai <input type="datetime-local" name="start" required></label>
+      <label>Selesai <input type="datetime-local" name="end" required></label>
+      <label>Istirahat (menit) <input type="number" name="breakMin" min="0" value="30" required></label>
+      <label>Cycle ideal (detik/unit) <input type="number" name="cycleSec" min="0.01" step="any" required></label>
+      <label>Total produksi <input type="number" name="total" min="0" required></label>
+      <label>Reject <input type="number" name="reject" min="0" value="0" required></label>
+      <button>Simpan</button>
+    </form>
+    <p class="summary" id="oMsg" role="status"></p>
+    <div class="scroll"><table>
+      <thead><tr><th>Line</th><th>Mulai</th><th>Selesai</th><th>Istirahat</th><th>Cycle</th><th>Total</th><th>Reject</th><th></th></tr></thead>
+      <tbody id="oRecords"></tbody>
+    </table></div>
+  </section>
+</main>
+
 <div id="tip" hidden></div>
 
 <main id="viewHistory" hidden>
@@ -207,6 +282,7 @@ let data = [];
 let firstLoad = true;
 const seenOpen = new Set();
 const seenL3 = new Set();
+const announced = new Set(); // "ANDON-0050:2" -> pengumuman level itu sudah diputar
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -221,12 +297,24 @@ const fmtTime = (iso) => new Date(iso).toLocaleString('id-ID', { day: '2-digit',
 // status tampilan: ack (sedang ditangani) atau level eskalasi berdasarkan umur
 function level(a, now) {
   if (a.status === 'ack') return 'ack';
+  if (a.danger) return 'l3'; // andon bahaya langsung dieskalasi ke semua level
   const m = mins(a.createdAt, now);
   return m >= ESC_MIN.l3 ? 'l3' : m >= ESC_MIN.l2 ? 'l2' : 'l1';
 }
 const label = { ack: 'DITANGANI', l1: 'L1', l2: 'L2', l3: 'L3' };
 const rank = { ack: 0, l1: 1, l2: 2, l3: 3 };
 const resp = (a) => (a.ackAt ? mins(a.createdAt, a.ackAt) : null);
+
+// Aksi yang mengubah data: jika server minta PIN, tanya sekali per perangkat lalu ulangi
+async function write(url, method, body) {
+  const go = (u, m, b) => fetch(u, { method: m, headers: { 'Content-Type': 'application/json' }, body: b && JSON.stringify(b) });
+  const r = await go(url, method, body);
+  if (r.status !== 401 || !(await r.clone().json()).pin) return r;
+  const pin = prompt('Masukkan PIN Andon (cukup sekali di perangkat ini):');
+  if (pin === null) return r;
+  const l = await go('/login', 'POST', { pin });
+  return l.ok ? go(url, method, body) : l;
+}
 
 // ---------- Suara (Web Audio, tanpa file) ----------
 let audio = null;
@@ -248,17 +336,81 @@ function siren() {
     o.frequency.linearRampToValueAtTime(600, audio.currentTime + i * 0.6 + 0.6);
   }
 }
-function syncSoundBtn() { $('sound').textContent = soundOn ? '🔊 Suara aktif' : '🔇 Suara mati'; }
-$('sound').addEventListener('click', () => {
-  // browser hanya mengizinkan audio setelah interaksi pengguna, jadi AudioContext dibuat di sini
-  audio = audio || new AudioContext();
+// ---------- Alert layar merah untuk Andon berbahaya yang belum direspon ----------
+function dangerAlert() {
+  const list = data.filter((a) => a.danger && a.status === 'open');
+  document.body.classList.toggle('danger-alert', list.length > 0);
+  const b = $('dangerBanner');
+  b.hidden = !list.length;
+  if (list.length) b.innerHTML = `⚠️ BAHAYA — KONDISI TIDAK AMAN ⚠️` + list.map((a) =>
+    `<small>${esc(a.id)} · ${esc(a.line)} / ${esc(a.station)} — ${esc(a.problem)}</small>`).join('');
+}
+
+// Suara cadangan (Web Speech API bawaan browser) jika Gemini TTS gagal, mis. kuota habis
+function voiceText(a, n) {
+  const where = `${a.line}, ${a.station}. Masalah: ${a.problem}.`;
+  const body = a.danger ? `Andon di ${where} Team Leader, Supervisor, dan Manager, segera ke lokasi.`
+    : n === 3 ? `Perhatian Manager Produksi! Eskalasi level tiga. Andon di ${where} Belum direspon lebih dari dua menit. Line berisiko berhenti.`
+    : n === 2 ? `Perhatian Supervisor! Eskalasi level dua. Andon di ${where} Belum direspon lebih dari satu menit.`
+    : `Perhatian! Andon di ${where} Kategori ${a.category}. ${a.pic} dan Team Leader, segera ke lokasi.`;
+  return (a.danger ? 'Bahaya! Bahaya! Kondisi tidak aman. ' : '') + body;
+}
+function speakFallback(a, n, done) {
+  if (!('speechSynthesis' in window)) return done();
+  const u = new SpeechSynthesisUtterance(voiceText(a, n));
+  u.lang = 'id-ID';
+  const v = speechSynthesis.getVoices().find((x) => /^id/i.test(x.lang));
+  if (v) u.voice = v;
+  u.rate = 1; u.volume = 1;
+  u.onend = u.onerror = () => done();
+  speechSynthesis.speak(u);
+}
+
+// ---------- Pengumuman suara (Gemini TTS dari mock API), antre satu per satu setelah beep/sirene ----------
+let voiceQueue = Promise.resolve();
+function announce({ id, level: n }, delay, withSiren = false) {
+  if (!soundOn) return;
+  voiceQueue = voiceQueue.then(() => new Promise((done) => {
+    if (withSiren) siren();
+    setTimeout(() => {
+      const a = data.find((x) => x.id === id);
+      if (!soundOn || !a || a.status !== 'open') return done(); // sudah direspon: lewati
+      const el = new Audio(`/andon/${encodeURIComponent(id)}/voice?level=${n}`);
+      let fellBack = false;
+      const fallback = () => { if (!fellBack) { fellBack = true; speakFallback(a, n, done); } };
+      el.onended = () => done();
+      el.onerror = fallback; // 502 dari mock API (Gemini gagal / kuota habis) -> suara browser
+      el.play().catch((e) => (e.name === 'NotAllowedError' ? done() : fallback()));
+    }, delay);
+  }));
+}
+// Autoplay: AudioContext dibuat saat halaman dibuka. Jika browser mengizinkan (Sound: Allow / kiosk
+// --autoplay-policy=no-user-gesture-required) statusnya langsung "running"; jika diblokir tetap "suspended"
+// sampai ada klik pertama di halaman.
+const soundBlocked = () => soundOn && (!audio || audio.state !== 'running');
+function syncSoundBtn() {
+  $('sound').textContent = !soundOn ? '🔇 Suara mati' : soundBlocked() ? '🔈 Klik untuk aktifkan suara' : '🔊 Suara aktif';
+  $('sound').classList.toggle('blink', soundBlocked());
+}
+function initAudio() {
+  if (!audio) {
+    audio = new AudioContext();
+    audio.addEventListener('statechange', syncSoundBtn);
+  }
+  return audio.resume().catch(() => {}).finally(syncSoundBtn);
+}
+$('sound').addEventListener('click', async (e) => {
+  e.stopPropagation();
+  if (soundBlocked()) { await initAudio(); return beep(); } // diblokir: klik ini hanya membuka kunci suara
   soundOn = !soundOn;
   localStorage.setItem('andonSound', soundOn ? '1' : '0');
+  if (soundOn) { await initAudio(); beep(); }
   syncSoundBtn();
-  if (soundOn) beep();
 });
+// klik di mana saja juga membuka kunci suara (fallback jika autoplay diblokir)
+document.addEventListener('click', () => { if (soundBlocked()) initAudio(); });
+if (soundOn) initAudio();
 syncSoundBtn();
-if (soundOn) document.addEventListener('click', () => { audio = audio || new AudioContext(); }, { once: true });
 
 // ---------- Mode TV ----------
 $('tv').addEventListener('click', async () => {
@@ -273,7 +425,9 @@ function showView(v) {
   $('viewHistory').hidden = v !== 'history';
   $('viewAnalysis').hidden = v !== 'analysis';
   document.querySelectorAll('nav button').forEach((b) => b.classList.toggle('on', b.dataset.view === v));
+  $('viewOee').hidden = v !== 'oee';
   if (v === 'history') renderHistory();
+  if (v === 'oee') refreshOee();
   if (v === 'analysis') renderAnalysis();
 }
 
@@ -373,6 +527,100 @@ function renderAnalysis() {
 ['aDays', 'aLine'].forEach((id) => $(id).addEventListener('input', renderAnalysis));
 document.querySelectorAll('nav button').forEach((b) => b.addEventListener('click', () => showView(b.dataset.view)));
 
+// ---------- OEE (dihitung server di GET /oee) ----------
+const OEE_TARGET = 0.85;
+let oeeCycle = {}, oeeReq = 0;
+const p100 = (x) => (x === null ? '–' : (x * 100).toFixed(1) + '%');
+const oeeStatus = (x) => (x === null ? '–' : x >= OEE_TARGET ? '● Sesuai target' : x >= 0.6 ? '▲ Perlu perbaikan' : '■ Rendah');
+const apq = (o) => `OEE ${p100(o.oee)}<br>Availability ${p100(o.availability)}<br>Performance ${p100(o.performance)}<br>Quality ${p100(o.quality)}`;
+const barPct = (x) => Math.max(0, Math.min(100, x * 100));
+
+async function refreshOee() {
+  const req = ++oeeReq;
+  const days = Number($('oDays').value), line = $('oLine').value;
+  let o;
+  try {
+    const r = await fetch(`/oee?days=${days}&line=${encodeURIComponent(line)}`);
+    if (!r.ok) throw new Error(r.status);
+    o = await r.json();
+  } catch {
+    $('oOeeSub').textContent = 'OEE · gagal memuat data';
+    return;
+  }
+  if (req !== oeeReq) return; // filter sudah berubah: abaikan jawaban lama
+  const s = o.summary;
+  oeeCycle = o.cycleSec;
+  if (document.activeElement !== $('oLine')) {
+    $('oLine').innerHTML = '<option value="">Semua</option>' + o.allLines.map((l) => `<option${l === line ? ' selected' : ''}>${esc(l)}</option>`).join('');
+  }
+  const opts = o.allLines.map((l) => `<option value="${esc(l)}">`).join('');
+  if ($('oLineList').dataset.v !== opts) { $('oLineList').innerHTML = opts; $('oLineList').dataset.v = opts; }
+
+  $('oOee').textContent = p100(s.oee);
+  $('oOeeSub').textContent = s.oee === null ? 'OEE · belum ada data produksi' : `OEE · ${oeeStatus(s.oee)} (target 85%)`;
+  $('oA').textContent = p100(s.availability);
+  $('oP').textContent = p100(s.performance);
+  $('oQ').textContent = p100(s.quality);
+  $('oWarn').hidden = !o.lines.some((l) => l.performance > 1);
+
+  $('oLines').innerHTML = o.lines.length ? o.lines.map((l) => `<tr data-tip="${esc(`<b>${esc(l.line)}</b>${apq(l)}`)}">
+      <td>${esc(l.line)}</td><td><div class="meter"><div class="bar" style="width:${barPct(l.oee)}%"></div><i></i></div></td>
+      <td class="num"><b>${p100(l.oee)}</b></td><td style="white-space:nowrap">${oeeStatus(l.oee)}</td><td class="num">${p100(l.availability)}</td>
+      <td class="num">${p100(l.performance)}</td><td class="num">${p100(l.quality)}</td><td class="num">${l.total} / ${l.reject}</td></tr>`).join('')
+    : '<tr><td colspan="8" class="empty">Belum ada data produksi pada periode ini. Isi lewat formulir di bawah.</td></tr>';
+
+  hbar($('oLoss'), s.plannedMin ? [['Availability', 'berhenti karena andon', s.loss.availability], ['Performance', 'lambat / berhenti singkat', s.loss.performance], ['Quality', 'membuat produk reject', s.loss.quality]]
+    .map(([name, desc, v]) => ({ name, value: Math.max(0, v), sub: `${Math.round(Math.max(0, v))} mnt · ${p100(Math.max(0, v) / s.plannedMin)}`, tip: `<b>${name}</b>${desc}` }))
+    .sort((a, b) => b.value - a.value) : []);
+
+  const fmt = (t) => (days === 1 ? new Date(t).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', hour12: false }) : new Date(t).toLocaleDateString('id-ID', { day: '2-digit', month: 'short' }));
+  const every = Math.ceil(o.trend.length / 8);
+  $('oTrendTitle').textContent = days === 1 ? 'OEE per waktu mulai shift' : 'OEE per hari';
+  $('oTrend').innerHTML = o.trend.map((b) => `<div class="c" data-tip="${esc(`<b>${fmt(b.t)}</b>${b.oee === null ? 'Belum ada data produksi' : apq(b)}`)}"><div class="goal"></div>${b.oee === null ? '' :
+    `<div class="bar" style="height:${barPct(b.oee)}%"></div>${o.trend.length <= 8 ? `<span class="top">${Math.round(b.oee * 100)}%</span>` : ''}`}</div>`).join('');
+  $('oTrendX').innerHTML = o.trend.map((b, i) => `<span>${i % every === 0 ? fmt(b.t) : ''}</span>`).join('');
+
+  $('oRecords').innerHTML = o.records.length ? o.records.slice(0, 12).map((p) => `<tr><td>${esc(p.line)}</td><td class="num">${fmtTime(p.start)}</td><td class="num">${fmtTime(p.end)}</td>
+      <td class="num">${p.breakMin} mnt</td><td class="num">${p.cycleSec} dtk</td><td class="num">${p.total}</td><td class="num">${p.reject}</td>
+      <td><button class="ghost" data-del="${esc(p.id)}">Hapus</button></td></tr>`).join('') : '<tr><td colspan="8" class="empty">Belum ada</td></tr>';
+}
+['oDays', 'oLine'].forEach((id) => $(id).addEventListener('input', refreshOee));
+
+const oForm = $('oForm').elements;
+{ // default: shift terakhir yang sudah selesai (07/15/23)
+  const end = new Date();
+  end.setMinutes(0, 0, 0);
+  while (![7, 15, 23].includes(end.getHours())) end.setHours(end.getHours() - 1);
+  const local = (d) => new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+  oForm.end.value = local(end);
+  oForm.start.value = local(new Date(end - 8 * 3600000));
+}
+oForm.line.addEventListener('input', () => { oForm.cycleSec.value = oeeCycle[oForm.line.value] || ''; });
+function oeeMsg(text, bad) { $('oMsg').textContent = text; $('oMsg').classList.toggle('bad', !!bad); }
+$('oForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const b = Object.fromEntries(new FormData(e.target));
+  b.start = new Date(b.start).toISOString(); b.end = new Date(b.end).toISOString();
+  for (const k of ['breakMin', 'cycleSec', 'total', 'reject']) b[k] = Number(b[k]);
+  try {
+    const r = await write('/production', 'POST', b);
+    const j = await r.json();
+    if (!r.ok) return oeeMsg('⚠ ' + j.error, true);
+    oeeMsg(`✔ Hasil produksi ${j.line} tersimpan.`);
+    oForm.total.value = ''; oForm.reject.value = 0;
+    refreshOee();
+  } catch { oeeMsg('⚠ Gagal menyimpan: API tidak terhubung', true); }
+});
+$('oRecords').addEventListener('click', async (e) => {
+  const id = e.target.dataset.del;
+  if (!id || !confirm('Hapus catatan produksi ini?')) return;
+  try {
+    const r = await write(`/production/${id}`, 'DELETE');
+    oeeMsg(r.ok ? '✔ Catatan dihapus.' : '⚠ Gagal menghapus catatan', !r.ok);
+  } catch { oeeMsg('⚠ Gagal menghapus: API tidak terhubung', true); }
+  refreshOee();
+});
+
 // ---------- Live ----------
 function alarms(now) {
   const active = data.filter((a) => a.status !== 'closed');
@@ -381,7 +629,20 @@ function alarms(now) {
     if (!seenOpen.has(a.id)) { seenOpen.add(a.id); if (!firstLoad) newOpen = true; }
     if (level(a, now) === 'l3' && !seenL3.has(a.id)) { seenL3.add(a.id); if (!firstLoad) newL3 = true; }
   }
-  if (newL3) siren(); else if (newOpen) beep();
+  const toAnnounce = [];
+  for (const a of active) {
+    const lv = level(a, now);
+    if (lv === 'ack') continue;
+    const n = Number(lv.slice(1)), key = `${a.id}:${n}`;
+    if (!announced.has(key)) { announced.add(key); if (!firstLoad) toAnnounce.push({ id: a.id, level: n }); }
+  }
+  const dangerFirst = toAnnounce.some((x) => data.find((a) => a.id === x.id)?.danger);
+  if (newL3 || dangerFirst) siren(); else if (newOpen) beep();
+  toAnnounce.forEach((x) => {
+    const danger = data.find((a) => a.id === x.id)?.danger;
+    // Andon berbahaya: pengumuman 3x berturut-turut, tiap ulangan didahului sirene
+    for (let i = 0; i < (danger ? 3 : 1); i++) announce(x, i === 0 ? (newL3 || dangerFirst ? 3000 : 1200) : 3000, danger && i > 0);
+  });
   firstLoad = false;
 }
 
@@ -389,6 +650,7 @@ function render() {
   const now = new Date();
   $('clock').textContent = now.toLocaleTimeString('id-ID', { hour12: false });
   alarms(now);
+  dangerAlert();
 
   const active = data.filter((a) => a.status !== 'closed').sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt));
   const start = new Date(now); start.setHours(0, 0, 0, 0);
@@ -411,7 +673,7 @@ function render() {
     const st = worst === 'ack' ? `🔧 sedang ditangani ${esc(oldest.ackBy || '')}` : `▲ ${mine.length} andon · ${label[worst]}`;
     return `<div class="tile ${worst}"><div class="name">${esc(line)}</div>
       <div class="state">${st}</div>
-      <div class="sub">${esc(oldest.station)} — ${esc(oldest.problem)}</div>
+      <div class="sub">${oldest.danger ? '⚠️ BAHAYA — ' : ''}${esc(oldest.station)} — ${esc(oldest.problem)}</div>
       <div class="sub">sejak ${dur(mins(oldest.createdAt, now))}</div></div>`;
   }).join('');
 
@@ -419,7 +681,7 @@ function render() {
     const lv = level(a, now);
     const st = lv === 'ack' ? `<span class="badge ack">DITANGANI</span><br><small>${esc(a.ackBy)}</small>` : `<span class="badge ${lv}">${label[lv]}</span>`;
     return `<tr><td class="num">${esc(a.id)}</td><td>${esc(a.line)}<br><small>${esc(a.station)}</small></td>
-      <td>${esc(a.problem)}<br><span class="cat">${esc(a.category || '-')} → ${esc(a.pic || '-')}</span></td>
+      <td>${a.danger ? '<b class="danger">⚠️ BAHAYA</b> ' : ''}${esc(a.problem)}<br><span class="cat">${esc(a.category || '-')} → ${esc(a.pic || '-')}</span></td>
       <td>${esc(a.operator)}</td><td class="num">${dur(mins(a.createdAt, now))}</td><td>${st}</td>
       <td><div class="acts">${a.status === 'open' ? `<button class="blue" data-ack="${esc(a.id)}">Ke lokasi</button>` : ''}
         <button data-close="${esc(a.id)}">Tangani</button></div></td></tr>`;
@@ -449,7 +711,10 @@ $('open').addEventListener('click', async (e) => {
     url = `/andon/${encodeURIComponent(closeId)}/close`; body = { handledBy: who || 'Leader', note: note || 'Ditangani via dashboard' };
   }
   e.target.disabled = true;
-  await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  try {
+    const r = await write(url, 'POST', body);
+    if (!r.ok) alert('Gagal: ' + (await r.json()).error);
+  } catch { alert('Gagal: API tidak terhubung'); }
   refresh();
 });
 
@@ -524,6 +789,7 @@ async function refresh() {
 }
 
 refresh();
+setInterval(() => { if (!$('viewOee').hidden) refreshOee(); }, 3000);
 setInterval(refresh, 3000);
 setInterval(render, 1000);
 </script>

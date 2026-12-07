@@ -18,7 +18,7 @@ let proc;
 function start() {
   return new Promise((resolve, reject) => {
     proc = spawn(process.execPath, [SERVER], {
-      env: { ...process.env, PORT: String(PORT), DATA_FILE, TELEGRAM_BOT_TOKEN: '', ANDON_WEBHOOK_TOKEN: '' },
+      env: { ...process.env, PORT: String(PORT), DATA_FILE, TELEGRAM_BOT_TOKEN: '', ANDON_WEBHOOK_TOKEN: '', ANDON_API_TOKEN: '', ANDON_PIN: '' },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     proc.stdout.on('data', (d) => { if (String(d).includes('listening')) resolve(); });
@@ -115,6 +115,37 @@ test('data tetap ada setelah server restart, nomor urut berlanjut', async () => 
   assert.equal(list.body.find((a) => a.id === 'ANDON-0001').note, 'Ganti tip + dressing');
   const next = await api('POST', '/andon', { problem: 'Sensor safety trip' });
   assert.equal(next.body.id, 'ANDON-0005');
+});
+
+test('OEE: A x P x Q, andon tumpang tindih dihitung sekali, validasi, hapus, persisten', async () => {
+  const end = Date.now() - 60000, at = (m) => new Date(end - m * 60000).toISOString();
+  // dua andon bertumpuk: menit 100-60 dan 80-50 sebelum selesai = 50 menit
+  for (const [a, b] of [[100, 60], [80, 50]]) {
+    const r = await api('POST', '/andon', { line: 'OEE Line', problem: 'x', createdAt: at(a) });
+    await api('POST', `/andon/${r.body.id}/close`, { closedAt: at(b) });
+  }
+  const rec = { line: 'OEE Line', start: at(280), end: at(0), breakMin: 30, cycleSec: 60, total: 160, reject: 16 };
+  const p = await api('POST', '/production', rec);
+  assert.equal(p.status, 201);
+  assert.equal((await api('POST', '/production', rec)).status, 409);
+  assert.equal((await api('POST', '/production', { ...rec, line: 'L', reject: 161 })).status, 400);
+  assert.equal((await api('POST', '/production', { ...rec, line: 'L', cycleSec: undefined })).status, 400);
+  await stop();
+  await start();
+  const { summary: s, trend } = (await api('GET', '/oee?days=7&line=OEE%20Line')).body;
+  const near = (x, y) => assert.ok(Math.abs(x - y) < 1e-6, `${x} != ${y}`);
+  near(s.availability, 200 / 250); near(s.performance, 160 / 200); near(s.quality, 0.9); near(s.oee, 144 / 250);
+  assert.equal(trend.length, 7);
+  assert.equal((await api('DELETE', `/production/${p.body.id}`)).status, 200);
+  assert.equal((await api('GET', '/oee?days=7')).body.summary.oee, null);
+});
+
+test('requestId yang sama tidak membuat andon ganda', async () => {
+  const a = await api('POST', '/andon', { problem: 'x', requestId: 'r-1' });
+  const b = await api('POST', '/andon', { problem: 'x', requestId: 'r-1' });
+  assert.equal(a.status, 201);
+  assert.equal(b.status, 200);
+  assert.equal(b.body.id, a.body.id);
 });
 
 test('reset menghapus semua data & nomor urut', async () => {

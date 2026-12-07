@@ -1,5 +1,7 @@
 # Isi token sesuai ANDON_WEBHOOK_TOKEN di .env (kosongkan jika tidak dipakai)
 @token = 
+# Isi sesuai ANDON_API_TOKEN di .env
+@apiToken = 
 
 ### Health check mock API
 GET http://localhost:3000/health
@@ -36,18 +38,21 @@ GET http://localhost:3000/andon/ANDON-0001
 
 ### 3b) Team Leader menuju lokasi (eskalasi berhenti)
 POST http://localhost:3000/andon/ANDON-0001/ack
+X-Api-Token: {{apiToken}}
 Content-Type: application/json
 
 { "by": "Leader Andi" }
 
 ### 3b) Team Leader menuju lokasi (eskalasi berhenti)
 POST http://localhost:3000/andon/ANDON-0001/ack
+X-Api-Token: {{apiToken}}
 Content-Type: application/json
 
 { "by": "Leader Andi" }
 
 ### 4) Team Leader menutup Andon (hentikan eskalasi)
 POST http://localhost:3000/andon/ANDON-0001/close
+X-Api-Token: {{apiToken}}
 Content-Type: application/json
 
 {
@@ -69,6 +74,7 @@ Content-Type: application/json
 
 ### 6) Hapus semua data Andon
 POST http://localhost:3000/andon/reset
+X-Api-Token: {{apiToken}}
 
 
 ### 7) Laporan mingguan Pareto (dikirim ke Telegram)

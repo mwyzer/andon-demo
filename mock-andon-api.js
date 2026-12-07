@@ -7,8 +7,19 @@
 //   POST /andon/:id/ack      -> Andon diakui / sedang ditangani {by}  (status: ack, eskalasi berhenti)
 //   POST /andon/:id/close    -> tutup Andon {handledBy, note}
 //   POST /andon/:id/note     -> isi/ubah catatan tindakan {note}
-//   POST /andon/reset        -> hapus semua data (untuk demo)
+//   POST /andon/:id/voice    -> kirim pesan suara (Gemini TTS) ke Telegram {level: 1|2|3, chatId}; balas 202, proses di latar
+//   GET  /andon/:id/voice?level=1|2|3 -> pengumuman suara (WAV) untuk dashboard; di-cache per andon & level
+//   POST /andon/reset        -> hapus semua data andon & produksi (untuk demo)
+//   GET  /production         -> daftar hasil produksi
+//   POST /production         -> catat hasil produksi {line, start, end, total, reject, breakMin, cycleSec}
+//   DELETE /production/:id   -> hapus catatan produksi (salah input)
+//   GET  /oee?days=1|7|30&line= -> OEE, Availability, Performance, Quality (total, per line, tren)
 //   POST /trigger            -> tarik Andon lewat n8n (dipakai halaman operator)
+//   POST /login              -> login perangkat dengan {pin}, membalas cookie
+// Akses (jika ANDON_API_TOKEN / ANDON_PIN diisi):
+//   tanpa login        : semua GET dan POST /trigger (menarik andon tidak boleh terhalang PIN)
+//   PIN atau API token : ack, close, note, produksi
+//   API token saja     : POST /andon, POST /andon/:id/voice, POST /andon/reset  (header X-Api-Token)
 // Halaman:
 //   GET  /                   -> dashboard Andon live (public/dashboard.html)
 //   GET  /operator           -> panel operator "Tarik Andon" (public/operator.html)
@@ -18,13 +29,19 @@
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 
 const PORT = process.env.PORT || 3000;
 const DATA_FILE = process.env.DATA_FILE || path.join(__dirname, 'data', 'andons.json');
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const N8N_WEBHOOK = process.env.N8N_WEBHOOK_URL || 'http://n8n:5678/webhook/andon';
 const WEBHOOK_TOKEN = (process.env.ANDON_WEBHOOK_TOKEN || '').trim();
+const API_TOKEN = (process.env.ANDON_API_TOKEN || '').trim();
+const PIN = (process.env.ANDON_PIN || '').trim();
 const TG_TOKEN = (process.env.TELEGRAM_BOT_TOKEN || '').trim();
+const GEMINI_KEY = (process.env.GEMINI_API_KEY || '').trim();
+const TTS_MODEL = (process.env.GEMINI_TTS_MODEL || 'gemini-2.5-flash-preview-tts').trim();
+const TTS_VOICE = (process.env.GEMINI_TTS_VOICE || 'Kore').trim();
 
 // ---------- Kategori 4M (aturan kata kunci: cepat & konsisten untuk notifikasi real-time) ----------
 const RULES = [
@@ -33,6 +50,9 @@ const RULES = [
   ['Method', /setting|parameter|sop|prosedur|debu|kotor|kebersihan|burry|tidak standar|kualitas|cacat cat/i],
   ['Machine', /robot|alarm|mesin|die|sensor|torque|nutrunner|electrode|tip|kompresor|udara|listrik|oven|suhu|jig|tool|macet|misfeed|trip|error|bocor|rusak/i],
 ];
+// Andon berbahaya (keselamatan): dashboard memutar sirene + pengumuman 3x berturut-turut
+const DANGER = /\bapi\b|kebakaran|terbakar|asap|ledak|cedera|luka|kecelakaan|terjepit|tertimpa|jatuh dari|pingsan|tersengat|kesetrum|korsleting|percikan|bocor gas|gas bocor|bau gas|kimia|tumpahan|\bb3\b|oli tumpah/i;
+const isDanger = (problem) => DANGER.test(problem || '');
 const PIC = { Machine: 'Maintenance', Material: 'PPIC / Gudang', Method: 'Engineering / QC', Man: 'Team Leader' };
 
 function classify(problem) {
@@ -41,6 +61,12 @@ function classify(problem) {
 }
 
 // ---------- Penyimpanan ----------
+// File rusak disisihkan, supaya penyimpanan berikutnya tidak menimpanya
+function keepCorrupt(file, e) {
+  if (e.code === 'ENOENT') return;
+  console.error(`Gagal membaca ${file}:`, e.message);
+  try { fs.renameSync(file, `${file}.rusak-${Date.now()}`); } catch (err) { console.error('Gagal menyisihkan file:', err.message); }
+}
 const andons = new Map();
 let seq = 0;
 
@@ -54,7 +80,7 @@ function load() {
     }
     console.log(`Memuat ${andons.size} andon dari ${DATA_FILE}`);
   } catch (e) {
-    if (e.code !== 'ENOENT') console.error('Gagal membaca data:', e.message);
+    keepCorrupt(DATA_FILE, e);
   }
 }
 
@@ -67,6 +93,110 @@ function save() {
   } catch (e) {
     console.error('Gagal menyimpan data:', e.message);
   }
+}
+
+// ---------- Produksi & OEE ----------
+const PROD_FILE = path.join(path.dirname(DATA_FILE), 'production.json');
+// Cycle time ideal (detik/unit) bawaan per line. Angka contoh: sesuaikan dengan standar pabrik.
+const CYCLE_SEC = { 'Assembly Line 2': 60, 'Welding Line 1': 45, 'Press Line 3': 12, 'Paint Line 1': 90 };
+let production = [];
+
+function loadProduction() {
+  try {
+    production = JSON.parse(fs.readFileSync(PROD_FILE, 'utf8'));
+  } catch (e) {
+    keepCorrupt(PROD_FILE, e);
+  }
+}
+
+function saveProduction() {
+  try {
+    fs.mkdirSync(path.dirname(PROD_FILE), { recursive: true });
+    fs.writeFileSync(PROD_FILE + '.tmp', JSON.stringify(production, null, 2));
+    fs.renameSync(PROD_FILE + '.tmp', PROD_FILE);
+  } catch (e) {
+    console.error('Gagal menyimpan data produksi:', e.message);
+  }
+}
+
+function addProduction(b) {
+  const fail = (code, error) => ({ code, body: { error } });
+  const line = String(b.line || '').trim();
+  const start = Date.parse(b.start), end = Date.parse(b.end);
+  const total = Number(b.total ?? NaN), reject = Number(b.reject ?? 0), breakMin = Number(b.breakMin ?? 0);
+  const cycleSec = Number(b.cycleSec || (Object.hasOwn(CYCLE_SEC, line) ? CYCLE_SEC[line] : NaN));
+  if (!line) return fail(400, 'line wajib diisi');
+  if (!(end > start) || end - start > 86400000) return fail(400, 'Waktu selesai harus setelah waktu mulai, maksimal 24 jam');
+  if (end > Date.now() + 5 * 60000) return fail(400, 'Waktu selesai tidak boleh di masa depan');
+  if (!Number.isInteger(total) || total < 0) return fail(400, 'total harus bilangan bulat >= 0');
+  if (!Number.isInteger(reject) || reject < 0 || reject > total) return fail(400, 'reject harus bilangan bulat antara 0 dan total');
+  if (!(breakMin >= 0 && breakMin < (end - start) / 60000)) return fail(400, 'Istirahat harus lebih pendek dari durasi produksi');
+  if (!(cycleSec > 0 && cycleSec < Infinity)) return fail(400, 'cycleSec wajib diisi (> 0) untuk line ini');
+  const clash = production.find((p) => p.line === line && Date.parse(p.start) < end && Date.parse(p.end) > start);
+  if (clash) return fail(409, `Periode bertabrakan dengan catatan produksi lain di ${line}`);
+  const rec = { id: crypto.randomUUID(), line, start: new Date(start).toISOString(), end: new Date(end).toISOString(), total, reject, breakMin, cycleSec };
+  production.push(rec);
+  saveProduction();
+  return { code: 201, body: rec };
+}
+
+// Menit andon di satu line dalam [start, end]; andon yang bersamaan dihitung sekali.
+function downtimeMin(line, start, end) {
+  const spans = [...andons.values()].filter((a) => a.line === line)
+    .map((a) => [Math.max(start, Date.parse(a.createdAt)), Math.min(end, a.closedAt ? Date.parse(a.closedAt) : Date.now())])
+    .filter(([s, e]) => e > s).sort((x, y) => x[0] - y[0]);
+  let sum = 0, last = start;
+  for (const [s, e] of spans) {
+    if (e > last) { sum += e - Math.max(s, last); last = e; }
+  }
+  return sum / 60000;
+}
+
+// Gabungan beberapa catatan dihitung dari jumlah menit (bukan rata-rata persen), supaya bobotnya benar.
+function oeeOf(records) {
+  const t = { planned: 0, down: 0, ideal: 0, idealGood: 0, total: 0, reject: 0 };
+  for (const p of records) {
+    const start = Date.parse(p.start), end = Date.parse(p.end);
+    const planned = (end - start) / 60000 - p.breakMin;
+    t.planned += planned;
+    t.down += Math.min(planned, downtimeMin(p.line, start, end));
+    t.ideal += (p.total * p.cycleSec) / 60;
+    t.idealGood += ((p.total - p.reject) * p.cycleSec) / 60;
+    t.total += p.total;
+    t.reject += p.reject;
+  }
+  const run = t.planned - t.down;
+  const div = (a, b) => (b > 0 ? a / b : null);
+  return {
+    oee: div(t.idealGood, t.planned), availability: div(run, t.planned), performance: div(t.ideal, run), quality: div(t.idealGood, t.ideal),
+    plannedMin: t.planned, total: t.total, reject: t.reject,
+    loss: { availability: t.down, performance: run - t.ideal, quality: t.ideal - t.idealGood }, // menit
+  };
+}
+
+function oeeReport(days, line) {
+  const from = new Date();
+  if (days === 1) from.setTime(from.getTime() - 86400000);
+  else { from.setHours(0, 0, 0, 0); from.setDate(from.getDate() - days + 1); }
+  const rows = production.filter((p) => Date.parse(p.start) >= from.getTime() && (!line || p.line === line));
+  let trend;
+  if (days === 1) { // 24 jam: per waktu mulai produksi (shift)
+    trend = [...new Set(rows.map((p) => p.start))].sort().map((t) => ({ t, ...oeeOf(rows.filter((p) => p.start === t)) }));
+  } else {
+    trend = Array.from({ length: days }, (_, i) => {
+      const d = new Date(from); d.setDate(d.getDate() + i);
+      const next = new Date(d); next.setDate(next.getDate() + 1);
+      return { t: d.toISOString(), ...oeeOf(rows.filter((p) => Date.parse(p.start) >= d.getTime() && Date.parse(p.start) < next.getTime())) };
+    });
+  }
+  return {
+    summary: oeeOf(rows),
+    lines: [...new Set(rows.map((p) => p.line))].sort().map((l) => ({ line: l, ...oeeOf(rows.filter((p) => p.line === l)) })),
+    trend,
+    records: [...rows].sort((a, b) => Date.parse(b.start) - Date.parse(a.start)),
+    allLines: [...new Set([...Object.keys(CYCLE_SEC), ...production.map((p) => p.line)])].sort(),
+    cycleSec: CYCLE_SEC,
+  };
 }
 
 function ackAndon(andon, { by, ackAt } = {}) {
@@ -95,46 +225,89 @@ function closeAndon(andon, { handledBy, note, closedAt, ackAt } = {}) {
 
 // ---------- HTTP helper ----------
 function send(res, code, body) {
-  res.writeHead(code, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
+  res.writeHead(code, { 'Content-Type': 'application/json' });
   res.end(JSON.stringify(body));
 }
 
 function readBody(req) {
   return new Promise((resolve) => {
     let data = '';
-    req.on('data', (c) => (data += c));
+    req.setEncoding('utf8');
+    req.on('data', (c) => { if (data.length < 100000) data += c; }); // batas ±100 KB
+    req.on('error', () => resolve({}));
     req.on('end', () => {
-      try { resolve(data ? JSON.parse(data) : {}); } catch { resolve({}); }
+      let b;
+      try { b = JSON.parse(data); } catch { /* bukan JSON */ }
+      resolve(b && typeof b === 'object' ? b : {});
     });
   });
 }
 
+// ---------- Akses ----------
+const same = (a, b) => {
+  const h = (s) => crypto.createHash('sha256').update(String(s)).digest();
+  return crypto.timingSafeEqual(h(a), h(b));
+};
+const OPEN = !API_TOKEN && !PIN; // keduanya kosong: tanpa proteksi (hanya untuk coba-coba lokal)
+const SESSION = crypto.createHmac('sha256', `${API_TOKEN}:${PIN}`).update('andon-session').digest('hex');
+const isService = (req) => OPEN || (!!API_TOKEN && same(req.headers['x-api-token'] || '', API_TOKEN));
+const isUser = (req) => {
+  const c = /(?:^|;\s*)andon=([^;]+)/.exec(req.headers.cookie || '');
+  return isService(req) || (!!PIN && !!c && same(c[1], SESSION));
+};
+// Browser selalu mengirim Origin pada POST/DELETE lintas situs; n8n & skrip tidak mengirimnya
+function crossSite(req) {
+  if (!req.headers.origin) return false;
+  try { return new URL(req.headers.origin).host !== req.headers.host; } catch { return true; }
+}
+let pinFails = []; // waktu PIN salah; maks 10 per 5 menit (semua perangkat, karena IP asli tidak terlihat di balik Docker)
+function login(res, pin) {
+  if (!PIN) return send(res, 400, { error: 'ANDON_PIN belum diisi' });
+  pinFails = pinFails.filter((t) => Date.now() - t < 5 * 60000);
+  if (pinFails.length >= 10) return send(res, 429, { error: 'Terlalu banyak PIN salah. Coba lagi 5 menit lagi.' });
+  if (!same(pin ?? '', PIN)) { pinFails.push(Date.now()); return send(res, 401, { error: 'PIN salah' }); }
+  res.setHeader('Set-Cookie', `andon=${SESSION}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Strict`);
+  return send(res, 200, { ok: true });
+}
+const clip = (v, fallback) => String(v || fallback).slice(0, 300); // teks terlalu panjang bisa ditolak Telegram
+
 function sendFile(res, file) {
   fs.readFile(path.join(PUBLIC_DIR, file), (err, buf) => {
     if (err) return send(res, 404, { error: 'Halaman tidak ditemukan' });
-    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+    // no-cache: layar dashboard selalu memuat versi terbaru setelah diperbarui
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' });
     res.end(buf);
   });
 }
 
 // ---------- Server ----------
-const server = http.createServer(async (req, res) => {
-  const url = new URL(req.url, `http://${req.headers.host}`);
-  const parts = url.pathname.split('/').filter(Boolean);
-  if (!(req.method === 'GET' && url.pathname === '/andon')) console.log(new Date().toISOString(), req.method, url.pathname);
+const server = http.createServer((req, res) => {
+  // satu request yang rusak tidak boleh mematikan server
+  handle(req, res).catch((e) => {
+    console.error('Request gagal:', e.message);
+    if (!res.headersSent) send(res, 400, { error: 'Request tidak valid' });
+    else res.end();
+  });
+});
 
-  if (req.method === 'OPTIONS') {
-    res.writeHead(204, {
-      'Access-Control-Allow-Origin': '*',
-      'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-      'Access-Control-Allow-Headers': 'Content-Type',
-    });
-    return res.end();
+async function handle(req, res) {
+  const url = new URL(req.url, 'http://localhost');
+  const parts = url.pathname.split('/').filter(Boolean);
+  if (!(req.method === 'GET' && ['/andon', '/oee'].includes(url.pathname))) console.log(new Date().toISOString(), req.method, url.pathname);
+
+  if (req.method !== 'GET') {
+    if (crossSite(req)) return send(res, 403, { error: 'Permintaan dari situs lain ditolak' });
+    if (req.method === 'POST' && url.pathname === '/login') return login(res, (await readBody(req)).pin);
+    const open = req.method === 'POST' && url.pathname === '/trigger';
+    const userOk = parts[0] === 'production' || (parts.length === 3 && ['ack', 'close', 'note'].includes(parts[2]));
+    if (!open && !(userOk ? isUser(req) : isService(req))) {
+      return send(res, 401, { error: userOk ? 'Perlu PIN' : 'Perlu header X-Api-Token', pin: userOk && !!PIN });
+    }
   }
 
   if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/dashboard')) return sendFile(res, 'dashboard.html');
   if (req.method === 'GET' && url.pathname === '/operator') return sendFile(res, 'operator.html');
-  if (req.method === 'GET' && url.pathname === '/health') return send(res, 200, { ok: true, telegramButtons: !!TG_TOKEN, webhookToken: !!WEBHOOK_TOKEN });
+  if (req.method === 'GET' && url.pathname === '/health') return send(res, 200, { ok: true, telegramButtons: !!TG_TOKEN, voice: !!(TG_TOKEN && GEMINI_KEY), webhookToken: !!WEBHOOK_TOKEN });
 
   // Halaman operator -> n8n (lewat server, supaya browser tidak kena CORS & token tidak terlihat di browser)
   if (req.method === 'POST' && url.pathname === '/trigger') {
@@ -146,7 +319,7 @@ const server = http.createServer(async (req, res) => {
       const r = await fetch(N8N_WEBHOOK, {
         method: 'POST',
         headers,
-        body: JSON.stringify({ line: b.line, station: b.station, problem: b.problem, operator: b.operator || '-' }),
+        body: JSON.stringify({ line: clip(b.line), station: clip(b.station), problem: clip(b.problem), operator: clip(b.operator, '-') }),
       });
       const text = await r.text();
       if (!r.ok) return send(res, 502, { error: `n8n membalas ${r.status}`, detail: text.slice(0, 300) });
@@ -156,12 +329,34 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
+  if (req.method === 'GET' && url.pathname === '/oee') {
+    const days = [1, 7, 30].includes(Number(url.searchParams.get('days'))) ? Number(url.searchParams.get('days')) : 7;
+    return send(res, 200, oeeReport(days, url.searchParams.get('line')));
+  }
+  if (parts[0] === 'production') {
+    if (parts.length === 1 && req.method === 'GET') return send(res, 200, production);
+    if (parts.length === 1 && req.method === 'POST') {
+      const r = addProduction(await readBody(req));
+      return send(res, r.code, r.body);
+    }
+    if (parts.length === 2 && req.method === 'DELETE') {
+      const i = production.findIndex((p) => p.id === parts[1]);
+      if (i < 0) return send(res, 404, { error: 'Catatan produksi tidak ditemukan' });
+      production.splice(i, 1);
+      saveProduction();
+      return send(res, 200, { ok: true });
+    }
+    return send(res, 405, { error: 'Method not allowed' });
+  }
+
   if (parts[0] !== 'andon') return send(res, 404, { error: 'Not found' });
 
   if (parts.length === 2 && parts[1] === 'reset' && req.method === 'POST') {
     andons.clear();
     seq = 0;
     save();
+    production = [];
+    saveProduction();
     return send(res, 200, { ok: true });
   }
 
@@ -169,17 +364,21 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET') return send(res, 200, [...andons.values()]);
     if (req.method === 'POST') {
       const b = await readBody(req);
+      // n8n mengulang request jika timeout: requestId yang sama tidak membuat andon ganda
+      const dup = b.requestId && [...andons.values()].find((a) => a.requestId === b.requestId);
+      if (dup) return send(res, 200, dup);
       const id = b.id || `ANDON-${String(++seq).padStart(4, '0')}`;
-      const problem = b.problem || '-';
+      const problem = clip(b.problem, '-');
       const category = b.category || classify(problem);
       const andon = {
         id,
-        line: b.line || 'UNKNOWN',
-        station: b.station || 'UNKNOWN',
+        line: clip(b.line, 'UNKNOWN'),
+        station: clip(b.station, 'UNKNOWN'),
         problem,
-        operator: b.operator || '-',
+        operator: clip(b.operator, '-'),
         category,
         pic: PIC[category] || 'Team Leader',
+        danger: b.danger ?? isDanger(problem),
         status: 'open',
         createdAt: b.createdAt || new Date().toISOString(), // createdAt opsional: untuk seed data demo
         ackAt: null,
@@ -187,6 +386,7 @@ const server = http.createServer(async (req, res) => {
         closedAt: null,
         handledBy: null,
         note: null,
+        ...(b.requestId && { requestId: b.requestId }),
       };
       andons.set(id, andon);
       save();
@@ -199,10 +399,30 @@ const server = http.createServer(async (req, res) => {
 
   if (parts.length === 2 && req.method === 'GET') return send(res, 200, andon);
 
+  if (parts.length === 3 && parts[2] === 'voice' && req.method === 'GET') {
+    if (!GEMINI_KEY) return send(res, 503, { error: 'GEMINI_API_KEY kosong' });
+    const level = [1, 2, 3].includes(Number(url.searchParams.get('level'))) ? Number(url.searchParams.get('level')) : 1;
+    try {
+      const wav = await voiceWav(andon, level);
+      res.writeHead(200, { 'Content-Type': 'audio/wav', 'Content-Length': wav.length, 'Cache-Control': 'private, max-age=600' });
+      return res.end(wav);
+    } catch (e) {
+      console.error(`Suara dashboard ${andon.id} gagal:`, e.message);
+      return send(res, 502, { error: e.message });
+    }
+  }
+
   if (parts.length === 3 && req.method === 'POST') {
     const b = await readBody(req);
     if (parts[2] === 'ack') return send(res, 200, ackAndon(andon, b));
     if (parts[2] === 'close') return send(res, 200, closeAndon(andon, b));
+    if (parts[2] === 'voice') {
+      if (!TG_TOKEN || !GEMINI_KEY) return send(res, 200, { skipped: 'TELEGRAM_BOT_TOKEN / GEMINI_API_KEY kosong' });
+      const chatId = b.chatId || process.env.TELEGRAM_CHAT_ID;
+      if (!chatId) return send(res, 400, { error: 'chatId wajib' });
+      sendVoice(andon, Number(b.level) || 1, chatId).catch((e) => console.error(`Pesan suara ${andon.id} gagal:`, e.message));
+      return send(res, 202, { queued: true, id: andon.id, level: Number(b.level) || 1 });
+    }
     if (parts[2] === 'note') {
       andon.note = b.note || null;
       save();
@@ -211,7 +431,7 @@ const server = http.createServer(async (req, res) => {
   }
 
   send(res, 405, { error: 'Method not allowed' });
-});
+}
 
 // ---------- Telegram: tombol & catatan tindakan (long polling, tanpa URL publik) ----------
 const pendingNotes = new Map(); // message_id pertanyaan catatan -> id andon
@@ -282,6 +502,81 @@ async function handleMessage(msg) {
   await tg('sendMessage', { chat_id: msg.chat.id, reply_to_message_id: msg.message_id, text: `✔ Catatan ${andon.id} tersimpan.` });
 }
 
+// ---------- Pesan suara: Gemini TTS -> PCM 24 kHz -> ffmpeg -> OGG/Opus -> sendVoice ----------
+function voiceText(a, level) {
+  return (a.danger ? 'Bahaya! Bahaya! Kondisi tidak aman. ' : '') + voiceBody(a, level);
+}
+function voiceBody(a, level) {
+  const where = `${a.line}, ${a.station}. Masalah: ${a.problem}.`;
+  if (a.danger) return `Andon di ${where} Team Leader, Supervisor, dan Manager, segera ke lokasi.`;
+  if (level === 3) return `Perhatian Manager Produksi! Eskalasi level tiga. Andon di ${where} Belum direspon lebih dari dua menit. Line berisiko berhenti.`;
+  if (level === 2) return `Perhatian Supervisor! Eskalasi level dua. Andon di ${where} Belum direspon lebih dari satu menit.`;
+  return `Perhatian! Andon di ${where} Kategori ${a.category}. ${a.pic} dan Team Leader, segera ke lokasi.`;
+}
+
+async function tts(text) {
+  const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${TTS_MODEL}:generateContent`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GEMINI_KEY },
+    body: JSON.stringify({
+      contents: [{ parts: [{ text: `Ucapkan dalam Bahasa Indonesia dengan nada tegas dan mendesak: ${text}` }] }],
+      generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: TTS_VOICE } } } },
+    }),
+  });
+  const j = await r.json();
+  const data = j?.candidates?.[0]?.content?.parts?.find((p) => p.inlineData)?.inlineData?.data;
+  if (!data) throw new Error(`Gemini TTS: ${j?.error?.message || 'tidak ada audio'}`);
+  return Buffer.from(data, 'base64');
+}
+
+function pcmToOgg(pcm) {
+  return new Promise((resolve, reject) => {
+    const { spawn } = require('child_process');
+    const ff = spawn('ffmpeg', ['-loglevel', 'error', '-f', 's16le', '-ar', '24000', '-ac', '1', '-i', 'pipe:0', '-c:a', 'libopus', '-b:a', '32k', '-f', 'ogg', 'pipe:1']);
+    const out = [];
+    let err = '';
+    ff.stdout.on('data', (c) => out.push(c));
+    ff.stderr.on('data', (c) => (err += c));
+    ff.on('error', reject);
+    ff.on('close', (code) => (code === 0 ? resolve(Buffer.concat(out)) : reject(new Error(`ffmpeg: ${err.trim()}`))));
+    ff.stdin.end(pcm);
+  });
+}
+
+// cache PCM per andon & level: Telegram dan dashboard memakai suara yang sama, Gemini cukup dipanggil sekali
+const pcmCache = new Map();
+function voicePcm(andon, level) {
+  const key = `${andon.id}:${andon.danger ? 'bahaya' : level}`; // andon bahaya: satu pengumuman untuk semua level
+  if (!pcmCache.has(key)) {
+    const job = tts(voiceText(andon, level));
+    job.catch(() => pcmCache.delete(key));
+    pcmCache.set(key, job);
+    if (pcmCache.size > 60) pcmCache.delete(pcmCache.keys().next().value);
+  }
+  return pcmCache.get(key);
+}
+
+async function voiceWav(andon, level) {
+  const pcm = await voicePcm(andon, level);
+  const h = Buffer.alloc(44);
+  h.write('RIFF', 0); h.writeUInt32LE(36 + pcm.length, 4); h.write('WAVE', 8);
+  h.write('fmt ', 12); h.writeUInt32LE(16, 16); h.writeUInt16LE(1, 20); h.writeUInt16LE(1, 22);
+  h.writeUInt32LE(24000, 24); h.writeUInt32LE(48000, 28); h.writeUInt16LE(2, 32); h.writeUInt16LE(16, 34);
+  h.write('data', 36); h.writeUInt32LE(pcm.length, 40);
+  return Buffer.concat([h, pcm]);
+}
+
+async function sendVoice(andon, level, chatId) {
+  const ogg = await pcmToOgg(await voicePcm(andon, level));
+  const form = new FormData();
+  form.append('chat_id', String(chatId));
+  form.append('caption', `${andon.danger ? '⚠️ BAHAYA — ' : '🔊 '}${andon.id} — L${level}`);
+  form.append('voice', new Blob([ogg], { type: 'audio/ogg' }), `${andon.id}-L${level}.ogg`);
+  const r = await (await fetch(`https://api.telegram.org/bot${TG_TOKEN}/sendVoice`, { method: 'POST', body: form })).json();
+  if (!r.ok) throw new Error(`Telegram: ${r.description}`);
+  console.log(`Pesan suara ${andon.id} L${level} terkirim`);
+}
+
 async function pollTelegram() {
   let offset = 0;
   const me = await tg('getMe').catch((e) => ({ ok: false, description: e.message }));
@@ -312,8 +607,10 @@ async function pollTelegram() {
 }
 
 load();
+loadProduction();
 server.listen(PORT, () => {
   console.log(`Mock Andon API listening on :${PORT}  (dashboard: /  operator: /operator)`);
+  if (OPEN) console.warn('PERINGATAN: ANDON_API_TOKEN & ANDON_PIN kosong, API tanpa proteksi');
   if (TG_TOKEN) pollTelegram();
   else console.log('TELEGRAM_BOT_TOKEN kosong: tombol Telegram tidak aktif');
 });

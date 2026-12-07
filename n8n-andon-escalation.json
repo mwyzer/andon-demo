@@ -53,7 +53,7 @@
     {
       "parameters": {
         "respondWith": "json",
-        "responseBody": "={\"message\":\"Andon diterima\"}",
+        "responseBody": "={{ JSON.stringify({ message: 'Andon diterima', id: $json.id }) }}",
         "options": {
           "responseCode": 200
         }
@@ -63,7 +63,7 @@
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.1,
       "position": [
-        400,
+        800,
         220
       ]
     },
@@ -123,6 +123,24 @@
               "name": "operator",
               "value": "={{ $json.body.operator }}",
               "type": "string"
+            },
+            {
+              "id": "c7",
+              "name": "requestId",
+              "value": "={{ $execution.id + '-' + $now.toMillis() }}",
+              "type": "string"
+            },
+            {
+              "id": "c8",
+              "name": "supervisorChatId",
+              "value": "={{ $env.TELEGRAM_CHAT_ID_SUPERVISOR || $env.TELEGRAM_CHAT_ID || 'GANTI_DENGAN_CHAT_ID' }}",
+              "type": "string"
+            },
+            {
+              "id": "c9",
+              "name": "managerChatId",
+              "value": "={{ $env.TELEGRAM_CHAT_ID_MANAGER || $env.TELEGRAM_CHAT_ID || 'GANTI_DENGAN_CHAT_ID' }}",
+              "type": "string"
             }
           ]
         },
@@ -133,32 +151,47 @@
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
       "position": [
-        600,
+        400,
         220
       ]
     },
     {
       "parameters": {
         "method": "POST",
-        "url": "={{ $('Config').item.json.apiBase }}/andon",
+        "url": "={{ $json.apiBase }}/andon",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ line: $json.line, station: $json.station, problem: $json.problem, operator: $json.operator }) }}",
-        "options": {}
+        "jsonBody": "={{ JSON.stringify({ line: $json.line, station: $json.station, problem: $json.problem, operator: $json.operator, requestId: $json.requestId }) }}",
+        "options": {
+          "timeout": 5000
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Api-Token",
+              "value": "={{ $env.ANDON_API_TOKEN || '' }}"
+            }
+          ]
+        }
       },
       "id": "a3",
       "name": "Simpan Andon (API)",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        800,
+        600,
         220
-      ]
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000,
+      "onError": "continueErrorOutput"
     },
     {
       "parameters": {
-        "chatId": "={{ $env['TELEGRAM_CHAT_ID_' + String($json.category).toUpperCase()] || $('Config').item.json.telegramChatId }}",
-        "text": "=🟡 ANDON L1 — Team Leader & {{ $json.pic }}\nID: {{ $json.id }}\nKategori: {{ $json.category }} → PIC: {{ $json.pic }}\nLine: {{ $json.line }} / Station: {{ $json.station }}\nMasalah: {{ $json.problem }}\nOperator: {{ $json.operator }}\nWaktu: {{ DateTime.fromISO($json.createdAt).setZone('Asia/Jakarta').toFormat('dd-MM-yyyy HH:mm:ss') }} WIB",
+        "chatId": "={{ $json.chats }}",
+        "text": "={{ [\n  $('Simpan Andon (API)').first().json.danger ? '⚠️⚠️ BAHAYA — KONDISI TIDAK AMAN ⚠️⚠️' : '',\n  '🟡 ANDON L1 — Team Leader & ' + $('Simpan Andon (API)').first().json.pic,\n  'ID: ' + $('Simpan Andon (API)').first().json.id,\n  'Kategori: ' + $('Simpan Andon (API)').first().json.category + ' → PIC: ' + $('Simpan Andon (API)').first().json.pic,\n  'Line: ' + $('Simpan Andon (API)').first().json.line + ' / Station: ' + $('Simpan Andon (API)').first().json.station,\n  'Masalah: ' + $('Simpan Andon (API)').first().json.problem,\n  'Operator: ' + $('Simpan Andon (API)').first().json.operator,\n  'Waktu: ' + DateTime.fromISO($('Simpan Andon (API)').first().json.createdAt).setZone('Asia/Jakarta').toFormat('dd-MM-yyyy HH:mm:ss') + ' WIB'\n].filter(Boolean).join('\\n').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') }}",
         "replyMarkup": "inlineKeyboard",
         "inlineKeyboard": {
           "rows": [
@@ -168,13 +201,13 @@
                   {
                     "text": "👀 Saya ke lokasi",
                     "additionalFields": {
-                      "callback_data": "=ack:{{ $json.id }}"
+                      "callback_data": "=ack:{{ $('Simpan Andon (API)').first().json.id }}"
                     }
                   },
                   {
                     "text": "✅ Tangani",
                     "additionalFields": {
-                      "callback_data": "=close:{{ $json.id }}"
+                      "callback_data": "=close:{{ $('Simpan Andon (API)').first().json.id }}"
                     }
                   }
                 ]
@@ -183,7 +216,8 @@
           ]
         },
         "additionalFields": {
-          "appendAttribution": false
+          "appendAttribution": false,
+          "parse_mode": "HTML"
         }
       },
       "id": "a4",
@@ -191,38 +225,55 @@
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
       "position": [
-        1000,
+        1400,
         220
-      ]
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput"
     },
     {
       "parameters": {
-        "amount": 1,
-        "unit": "minutes"
+        "amount": "={{ $('Simpan Andon (API)').first().json.danger ? 1 : 60 }}",
+        "unit": "seconds"
       },
       "id": "a5",
       "name": "Tunggu 1 menit (L1)",
       "type": "n8n-nodes-base.wait",
       "typeVersion": 1.1,
       "position": [
-        1200,
+        1800,
         220
       ],
-      "webhookId": "andon-wait-1"
+      "webhookId": "andon-wait-1",
+      "executeOnce": true
     },
     {
       "parameters": {
-        "url": "={{ $('Config').item.json.apiBase }}/andon/{{ $('Simpan Andon (API)').item.json.id }}",
-        "options": {}
+        "url": "={{ $('Config').first().json.apiBase }}/andon/{{ $('Simpan Andon (API)').first().json.id }}",
+        "options": {
+          "timeout": 5000,
+          "response": {
+            "response": {
+              "neverError": true
+            }
+          }
+        }
       },
       "id": "a6",
       "name": "Cek Status 1",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        1400,
+        2000,
         220
-      ]
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "executeOnce": true,
+      "onError": "continueRegularOutput"
     },
     {
       "parameters": {
@@ -233,12 +284,13 @@
           },
           "conditions": [
             {
-              "id": "ia7",
-              "leftValue": "={{ $json.status }}",
-              "rightValue": "open",
+              "id": "open1",
+              "leftValue": "={{ !['ack', 'closed'].includes($json.status) && !String($json.error).includes('tidak ditemukan') }}",
+              "rightValue": "",
               "operator": {
-                "type": "string",
-                "operation": "equals"
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
               }
             }
           ],
@@ -251,14 +303,14 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2,
       "position": [
-        1600,
+        2200,
         220
       ]
     },
     {
       "parameters": {
-        "chatId": "={{ $('Config').item.json.telegramChatId }}",
-        "text": "=🟠 ESKALASI L2 — Supervisor\nAndon {{ $json.id }} belum direspon > 1 menit!\nKategori: {{ $json.category }} → PIC: {{ $json.pic }}\nLine: {{ $json.line }} / Station: {{ $json.station }}\nMasalah: {{ $json.problem }}",
+        "chatId": "={{ $('Config').first().json.supervisorChatId }}",
+        "text": "={{ [\n  $('Simpan Andon (API)').first().json.danger ? '⚠️⚠️ BAHAYA — KONDISI TIDAK AMAN ⚠️⚠️' : '',\n  '🟠 ESKALASI L2 — Supervisor',\n  'Andon ' + $('Simpan Andon (API)').first().json.id + ($('Simpan Andon (API)').first().json.danger ? ' berbahaya: langsung dieskalasi!' : ' belum direspon > 1 menit!'),\n  'Kategori: ' + $('Simpan Andon (API)').first().json.category + ' → PIC: ' + $('Simpan Andon (API)').first().json.pic,\n  'Line: ' + $('Simpan Andon (API)').first().json.line + ' / Station: ' + $('Simpan Andon (API)').first().json.station,\n  'Masalah: ' + $('Simpan Andon (API)').first().json.problem\n].filter(Boolean).join('\\n').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') }}",
         "replyMarkup": "inlineKeyboard",
         "inlineKeyboard": {
           "rows": [
@@ -268,13 +320,13 @@
                   {
                     "text": "👀 Saya ke lokasi",
                     "additionalFields": {
-                      "callback_data": "=ack:{{ $json.id }}"
+                      "callback_data": "=ack:{{ $('Simpan Andon (API)').first().json.id }}"
                     }
                   },
                   {
                     "text": "✅ Tangani",
                     "additionalFields": {
-                      "callback_data": "=close:{{ $json.id }}"
+                      "callback_data": "=close:{{ $('Simpan Andon (API)').first().json.id }}"
                     }
                   }
                 ]
@@ -283,7 +335,8 @@
           ]
         },
         "additionalFields": {
-          "appendAttribution": false
+          "appendAttribution": false,
+          "parse_mode": "HTML"
         }
       },
       "id": "a8",
@@ -291,38 +344,55 @@
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
       "position": [
-        1800,
+        2400,
         120
-      ]
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput"
     },
     {
       "parameters": {
-        "amount": 1,
-        "unit": "minutes"
+        "amount": "={{ $('Simpan Andon (API)').first().json.danger ? 1 : 60 }}",
+        "unit": "seconds"
       },
       "id": "a9",
       "name": "Tunggu 1 menit (L2)",
       "type": "n8n-nodes-base.wait",
       "typeVersion": 1.1,
       "position": [
-        2000,
+        2800,
         120
       ],
-      "webhookId": "andon-wait-2"
+      "webhookId": "andon-wait-2",
+      "executeOnce": true
     },
     {
       "parameters": {
-        "url": "={{ $('Config').item.json.apiBase }}/andon/{{ $('Simpan Andon (API)').item.json.id }}",
-        "options": {}
+        "url": "={{ $('Config').first().json.apiBase }}/andon/{{ $('Simpan Andon (API)').first().json.id }}",
+        "options": {
+          "timeout": 5000,
+          "response": {
+            "response": {
+              "neverError": true
+            }
+          }
+        }
       },
       "id": "a10",
       "name": "Cek Status 2",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        2200,
+        3000,
         120
-      ]
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "executeOnce": true,
+      "onError": "continueRegularOutput"
     },
     {
       "parameters": {
@@ -333,12 +403,13 @@
           },
           "conditions": [
             {
-              "id": "ia11",
-              "leftValue": "={{ $json.status }}",
-              "rightValue": "open",
+              "id": "open2",
+              "leftValue": "={{ !['ack', 'closed'].includes($json.status) && !String($json.error).includes('tidak ditemukan') }}",
+              "rightValue": "",
               "operator": {
-                "type": "string",
-                "operation": "equals"
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
               }
             }
           ],
@@ -351,14 +422,14 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2,
       "position": [
-        2400,
+        3200,
         120
       ]
     },
     {
       "parameters": {
-        "chatId": "={{ $('Config').item.json.telegramChatId }}",
-        "text": "=🔴 ESKALASI L3 — Manager Produksi\nAndon {{ $json.id }} belum direspon > 2 menit! Line berisiko stop.\nKategori: {{ $json.category }} → PIC: {{ $json.pic }}\nLine: {{ $json.line }} / Station: {{ $json.station }}\nMasalah: {{ $json.problem }}",
+        "chatId": "={{ $('Config').first().json.managerChatId }}",
+        "text": "={{ [\n  $('Simpan Andon (API)').first().json.danger ? '⚠️⚠️ BAHAYA — KONDISI TIDAK AMAN ⚠️⚠️' : '',\n  '🔴 ESKALASI L3 — Manager Produksi',\n  'Andon ' + $('Simpan Andon (API)').first().json.id + ($('Simpan Andon (API)').first().json.danger ? ' berbahaya: langsung dieskalasi!' : ' belum direspon > 2 menit! Line berisiko stop.'),\n  'Kategori: ' + $('Simpan Andon (API)').first().json.category + ' → PIC: ' + $('Simpan Andon (API)').first().json.pic,\n  'Line: ' + $('Simpan Andon (API)').first().json.line + ' / Station: ' + $('Simpan Andon (API)').first().json.station,\n  'Masalah: ' + $('Simpan Andon (API)').first().json.problem\n].filter(Boolean).join('\\n').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') }}",
         "replyMarkup": "inlineKeyboard",
         "inlineKeyboard": {
           "rows": [
@@ -368,13 +439,13 @@
                   {
                     "text": "👀 Saya ke lokasi",
                     "additionalFields": {
-                      "callback_data": "=ack:{{ $json.id }}"
+                      "callback_data": "=ack:{{ $('Simpan Andon (API)').first().json.id }}"
                     }
                   },
                   {
                     "text": "✅ Tangani",
                     "additionalFields": {
-                      "callback_data": "=close:{{ $json.id }}"
+                      "callback_data": "=close:{{ $('Simpan Andon (API)').first().json.id }}"
                     }
                   }
                 ]
@@ -383,7 +454,8 @@
           ]
         },
         "additionalFields": {
-          "appendAttribution": false
+          "appendAttribution": false,
+          "parse_mode": "HTML"
         }
       },
       "id": "a12",
@@ -391,16 +463,21 @@
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
       "position": [
-        2600,
+        3400,
         20
-      ]
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput"
     },
     {
       "parameters": {
-        "chatId": "={{ $('Config').item.json.telegramChatId }}",
-        "text": "={{ $json.status === 'closed'\n  ? '✅ Andon ' + $json.id + ' CLOSED oleh ' + $json.handledBy + '\\nCatatan: ' + ($json.note || '-')\n  : '👀 Andon ' + $json.id + ' sedang ditangani ' + $json.ackBy + ' — eskalasi dihentikan.' }}",
+        "chatId": "={{ $('Config').first().json.telegramChatId }}",
+        "text": "={{ [\n  $json.status === 'closed'\n    ? '✅ Andon ' + $json.id + ' CLOSED oleh ' + $json.handledBy + '\\nCatatan: ' + ($json.note || '-')\n    : $json.status === 'ack'\n      ? '👀 Andon ' + $json.id + ' sedang ditangani ' + $json.ackBy + ' — eskalasi dihentikan.'\n      : '🗑 Andon ' + $('Simpan Andon (API)').first().json.id + ' sudah tidak ada di sistem — eskalasi dihentikan. Pastikan kondisi line aman.'\n].filter(Boolean).join('\\n').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') }}",
         "additionalFields": {
-          "appendAttribution": false
+          "appendAttribution": false,
+          "parse_mode": "HTML"
         }
       },
       "id": "a13",
@@ -408,8 +485,215 @@
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
       "position": [
-        2600,
+        3400,
         340
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config').first().json.apiBase }}/andon/{{ $('Simpan Andon (API)').first().json.id }}/voice",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ level: 1, chatId: $('Daftar Penerima L1').all()[$itemIndex].json.chats }) }}",
+        "options": {
+          "timeout": 10000
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Api-Token",
+              "value": "={{ $env.ANDON_API_TOKEN || '' }}"
+            }
+          ]
+        }
+      },
+      "id": "voice-l1",
+      "name": "Suara L1",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1600,
+        220
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config').first().json.apiBase }}/andon/{{ $('Simpan Andon (API)').first().json.id }}/voice",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ level: 2, chatId: $('Config').first().json.supervisorChatId }) }}",
+        "options": {
+          "timeout": 10000
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Api-Token",
+              "value": "={{ $env.ANDON_API_TOKEN || '' }}"
+            }
+          ]
+        }
+      },
+      "id": "voice-l2",
+      "name": "Suara L2",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2600,
+        120
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config').first().json.apiBase }}/andon/{{ $('Simpan Andon (API)').first().json.id }}/voice",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ level: 3, chatId: $('Config').first().json.managerChatId }) }}",
+        "options": {
+          "timeout": 10000
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Api-Token",
+              "value": "={{ $env.ANDON_API_TOKEN || '' }}"
+            }
+          ]
+        }
+      },
+      "id": "voice-l3",
+      "name": "Suara L3",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3600,
+        20
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "p1",
+              "name": "chats",
+              "value": "={{ [...new Set([$('Config').first().json.telegramChatId, $env['TELEGRAM_CHAT_ID_' + String($('Simpan Andon (API)').first().json.category).toUpperCase()]].filter(Boolean))] }}",
+              "type": "array"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "a30",
+      "name": "Penerima L1 (Leader + PIC)",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1000,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "chats",
+        "options": {}
+      },
+      "id": "a31",
+      "name": "Daftar Penerima L1",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [
+        1200,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={\"error\":\"Andon GAGAL disimpan. Panggil Team Leader langsung!\"}",
+        "options": {
+          "responseCode": 503
+        }
+      },
+      "id": "a32",
+      "name": "Balas 503",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        800,
+        440
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chat }}",
+        "text": "={{ [\n  '🆘 ANDON TANPA SISTEM — API Andon tidak bisa dihubungi',\n  'Line: ' + $('Config').first().json.line + ' / Station: ' + $('Config').first().json.station,\n  'Masalah: ' + $('Config').first().json.problem,\n  'Operator: ' + $('Config').first().json.operator,\n  'Tidak ada eskalasi otomatis. Segera ke lokasi!'\n].filter(Boolean).join('\\n').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      },
+      "id": "a33",
+      "name": "Telegram Darurat",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1400,
+        440
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "q1",
+              "name": "chat",
+              "value": "={{ [...new Set([$('Config').first().json.telegramChatId, $('Config').first().json.supervisorChatId, $('Config').first().json.managerChatId])] }}",
+              "type": "array"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "a34",
+      "name": "Penerima Darurat",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1000,
+        440
+      ]
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "chat",
+        "options": {}
+      },
+      "id": "a35",
+      "name": "Daftar Penerima Darurat",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [
+        1200,
+        440
       ]
     }
   ],
@@ -429,7 +713,7 @@
       "main": [
         [
           {
-            "node": "Balas OK",
+            "node": "Config",
             "type": "main",
             "index": 0
           }
@@ -447,7 +731,7 @@
       "main": [
         [
           {
-            "node": "Config",
+            "node": "Penerima L1 (Leader + PIC)",
             "type": "main",
             "index": 0
           }
@@ -469,7 +753,14 @@
       "main": [
         [
           {
-            "node": "Telegram L1 Leader",
+            "node": "Balas OK",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Balas 503",
             "type": "main",
             "index": 0
           }
@@ -480,7 +771,7 @@
       "main": [
         [
           {
-            "node": "Tunggu 1 menit (L1)",
+            "node": "Suara L1",
             "type": "main",
             "index": 0
           }
@@ -531,7 +822,7 @@
       "main": [
         [
           {
-            "node": "Tunggu 1 menit (L2)",
+            "node": "Suara L2",
             "type": "main",
             "index": 0
           }
@@ -572,6 +863,99 @@
         [
           {
             "node": "Telegram Update",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Suara L1": {
+      "main": [
+        [
+          {
+            "node": "Tunggu 1 menit (L1)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Suara L2": {
+      "main": [
+        [
+          {
+            "node": "Tunggu 1 menit (L2)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Telegram L3 Manager": {
+      "main": [
+        [
+          {
+            "node": "Suara L3",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Suara L3": {
+      "main": [
+        []
+      ]
+    },
+    "Penerima L1 (Leader + PIC)": {
+      "main": [
+        [
+          {
+            "node": "Daftar Penerima L1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Daftar Penerima L1": {
+      "main": [
+        [
+          {
+            "node": "Telegram L1 Leader",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Balas 503": {
+      "main": [
+        [
+          {
+            "node": "Penerima Darurat",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Penerima Darurat": {
+      "main": [
+        [
+          {
+            "node": "Daftar Penerima Darurat",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Daftar Penerima Darurat": {
+      "main": [
+        [
+          {
+            "node": "Telegram Darurat",
             "type": "main",
             "index": 0
           }
