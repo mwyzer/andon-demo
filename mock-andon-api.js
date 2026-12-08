@@ -9,6 +9,8 @@
 //   POST /andon/:id/note     -> isi/ubah catatan tindakan {note}
 //   POST /andon/:id/voice    -> kirim pesan suara (Gemini TTS) ke Telegram {level: 1|2|3, chatId}; balas 202, proses di latar
 //   GET  /andon/:id/voice?level=1|2|3 -> pengumuman suara (WAV) untuk dashboard; di-cache per andon & level
+//   POST /andon/:id/notified -> catat notifikasi level yang terkirim {level: 1|2|3, ok: true}
+//   POST /escalations/claim  -> ambil eskalasi yang terlewat (dipakai workflow pemulihan)
 //   POST /andon/reset        -> hapus semua data andon & produksi (untuk demo)
 //   GET  /production         -> daftar hasil produksi
 //   POST /production         -> catat hasil produksi {line, start, end, total, reject, breakMin, cycleSec}
@@ -19,7 +21,7 @@
 // Akses (jika ANDON_API_TOKEN / ANDON_PIN diisi):
 //   tanpa login        : semua GET dan POST /trigger (menarik andon tidak boleh terhalang PIN)
 //   PIN atau API token : ack, close, note, produksi
-//   API token saja     : POST /andon, POST /andon/:id/voice, POST /andon/reset  (header X-Api-Token)
+//   API token saja     : POST /andon, POST /andon/:id/voice, /notified, /escalations/claim, POST /andon/reset  (header X-Api-Token)
 // Halaman:
 //   GET  /                   -> dashboard Andon live (public/dashboard.html)
 //   GET  /operator           -> panel operator "Tarik Andon" (public/operator.html)
@@ -223,6 +225,31 @@ function closeAndon(andon, { handledBy, note, closedAt, ackAt } = {}) {
   return andon;
 }
 
+// ---------- Pemulihan eskalasi ----------
+// Alur utama ada di n8n, tetapi jeda 1 menitnya hilang jika n8n restart. andon.notified mencatat level yang
+// sudah terkirim; level yang lewat jadwal + GRACE diambil workflow pemulihan lewat /escalations/claim.
+// Andon tanpa notified (seed, data lama) tidak ikut, supaya tidak memicu notifikasi.
+const GRACE_MS = 30000; // beri waktu alur utama selesai mengirim, supaya tidak dobel
+const LEASE_MS = 90000; // sudah diambil tetapi tidak dikonfirmasi terkirim: boleh diambil lagi
+const leases = new Map(); // "id:level" -> waktu diambil
+
+function claimEscalations(now = Date.now()) {
+  for (const [k, t] of leases) if (now - t >= LEASE_MS) leases.delete(k);
+  const due = [];
+  for (const a of andons.values()) {
+    if (a.status !== 'open' || !a.notified) continue;
+    for (const level of [1, 2, 3]) {
+      const dueAt = Date.parse(a.createdAt) + (a.danger ? 0 : (level - 1) * 60000) + GRACE_MS;
+      const key = `${a.id}:${level}`;
+      if (a.notified[level] || now < dueAt || leases.has(key)) continue;
+      leases.set(key, now);
+      due.push({ ...a, level });
+    }
+  }
+  // bahaya dulu, lalu yang paling lama menunggu
+  return due.sort((x, y) => y.danger - x.danger || Date.parse(x.createdAt) - Date.parse(y.createdAt) || x.level - y.level);
+}
+
 // ---------- HTTP helper ----------
 function send(res, code, body) {
   res.writeHead(code, { 'Content-Type': 'application/json' });
@@ -349,10 +376,13 @@ async function handle(req, res) {
     return send(res, 405, { error: 'Method not allowed' });
   }
 
+  if (req.method === 'POST' && url.pathname === '/escalations/claim') return send(res, 200, { due: claimEscalations() });
+
   if (parts[0] !== 'andon') return send(res, 404, { error: 'Not found' });
 
   if (parts.length === 2 && parts[1] === 'reset' && req.method === 'POST') {
     andons.clear();
+    leases.clear();
     seq = 0;
     save();
     production = [];
@@ -386,7 +416,7 @@ async function handle(req, res) {
         closedAt: null,
         handledBy: null,
         note: null,
-        ...(b.requestId && { requestId: b.requestId }),
+        ...(b.requestId && { requestId: b.requestId, notified: {} }), // dari workflow eskalasi
       };
       andons.set(id, andon);
       save();
@@ -416,6 +446,16 @@ async function handle(req, res) {
     const b = await readBody(req);
     if (parts[2] === 'ack') return send(res, 200, ackAndon(andon, b));
     if (parts[2] === 'close') return send(res, 200, closeAndon(andon, b));
+    if (parts[2] === 'notified') {
+      const level = Number(b.level);
+      if (![1, 2, 3].includes(level)) return send(res, 400, { error: 'level harus 1, 2, atau 3' });
+      if (b.ok !== true) leases.delete(`${andon.id}:${level}`); // gagal: coba lagi di pengecekan berikutnya
+      if (b.ok === true && andon.notified && !andon.notified[level]) {
+        andon.notified[level] = new Date().toISOString();
+        save();
+      }
+      return send(res, 200, andon);
+    }
     if (parts[2] === 'voice') {
       if (!TG_TOKEN || !GEMINI_KEY) return send(res, 200, { skipped: 'TELEGRAM_BOT_TOKEN / GEMINI_API_KEY kosong' });
       const chatId = b.chatId || process.env.TELEGRAM_CHAT_ID;
@@ -579,12 +619,19 @@ async function sendVoice(andon, level, chatId) {
 
 async function pollTelegram() {
   let offset = 0;
-  const me = await tg('getMe').catch((e) => ({ ok: false, description: e.message }));
-  if (!me.ok) {
-    console.error('Telegram token tidak valid / tidak bisa dihubungi:', me.description);
-    return;
+  // setelah PC menyala, internet sering belum siap: coba terus supaya tombol Telegram tetap aktif
+  let me, hook;
+  for (;;) {
+    try {
+      me = await tg('getMe');
+      if (!me.ok) throw new Error(me.description);
+      hook = await tg('getWebhookInfo');
+      break;
+    } catch (e) {
+      console.error('Telegram token tidak valid / tidak bisa dihubungi, dicoba lagi 10 detik lagi:', e.message);
+      await new Promise((r) => setTimeout(r, 10000));
+    }
   }
-  const hook = await tg('getWebhookInfo');
   if (hook.ok && hook.result.url) {
     console.warn(`Bot @${me.result.username} punya webhook (${hook.result.url}); polling tombol dinonaktifkan.`);
     return;

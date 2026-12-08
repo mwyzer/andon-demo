@@ -701,6 +701,96 @@
         1200,
         440
       ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config').first().json.apiBase }}/andon/{{ $('Simpan Andon (API)').first().json.id }}/notified",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ level: 1, ok: $json.ok === true }) }}",
+        "options": {
+          "timeout": 3000
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Api-Token",
+              "value": "={{ $env.ANDON_API_TOKEN || '' }}"
+            }
+          ]
+        }
+      },
+      "id": "catat-l1",
+      "name": "Catat L1",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1500,
+        60
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config').first().json.apiBase }}/andon/{{ $('Simpan Andon (API)').first().json.id }}/notified",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ level: 2, ok: $json.ok === true }) }}",
+        "options": {
+          "timeout": 3000
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Api-Token",
+              "value": "={{ $env.ANDON_API_TOKEN || '' }}"
+            }
+          ]
+        }
+      },
+      "id": "catat-l2",
+      "name": "Catat L2",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2500,
+        -40
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config').first().json.apiBase }}/andon/{{ $('Simpan Andon (API)').first().json.id }}/notified",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ level: 3, ok: $json.ok === true }) }}",
+        "options": {
+          "timeout": 3000
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Api-Token",
+              "value": "={{ $env.ANDON_API_TOKEN || '' }}"
+            }
+          ]
+        }
+      },
+      "id": "catat-l3",
+      "name": "Catat L3",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3500,
+        -140
+      ],
+      "onError": "continueRegularOutput"
     }
   ],
   "connections": {
@@ -777,7 +867,7 @@
       "main": [
         [
           {
-            "node": "Suara L1",
+            "node": "Catat L1",
             "type": "main",
             "index": 0
           }
@@ -828,7 +918,7 @@
       "main": [
         [
           {
-            "node": "Suara L2",
+            "node": "Catat L2",
             "type": "main",
             "index": 0
           }
@@ -901,7 +991,7 @@
       "main": [
         [
           {
-            "node": "Suara L3",
+            "node": "Catat L3",
             "type": "main",
             "index": 0
           }
@@ -962,6 +1052,39 @@
         [
           {
             "node": "Telegram Darurat",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Catat L1": {
+      "main": [
+        [
+          {
+            "node": "Suara L1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Catat L2": {
+      "main": [
+        [
+          {
+            "node": "Suara L2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Catat L3": {
+      "main": [
+        [
+          {
+            "node": "Suara L3",
             "type": "main",
             "index": 0
           }
