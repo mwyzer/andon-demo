@@ -87,6 +87,13 @@ test('close: status closed, ack tetap, note tersimpan; note bisa diubah', async 
   assert.equal(n.body.note, 'Ganti tip + dressing');
 });
 
+test('close kedua tidak menimpa penutupan pertama', async () => {
+  const first = (await api('GET', '/andon/ANDON-0001')).body;
+  const r = await api('POST', '/andon/ANDON-0001/close', { handledBy: 'Orang Lain', note: 'lain', closedAt: '2030-01-01T00:00:00.000Z' });
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.body, first);
+});
+
 test('close tanpa ack: ackAt diisi dengan waktu tutup', async () => {
   const r = await api('POST', '/andon/ANDON-0002/close', { handledBy: 'Leader Rudi', closedAt: '2026-01-01T01:00:00.000Z' });
   assert.equal(r.body.ackAt, '2026-01-01T01:00:00.000Z');
@@ -155,8 +162,13 @@ test('bahaya: dari tombol atau kata kunci; danger false tidak mematikan kata kun
   assert.equal(await d({ problem: 'Jig longgar', danger: false }), false);
 });
 
-test('reset menghapus semua data & nomor urut', async () => {
+test('reset menghapus semua data, tetapi ID lama tidak dipakai ulang (juga setelah restart)', async () => {
+  const num = (r) => Number(r.body.id.slice(6));
+  const last = num(await api('POST', '/andon', { problem: 'x' }));
   await api('POST', '/andon/reset');
   assert.equal((await api('GET', '/andon')).body.length, 0);
-  assert.equal((await api('POST', '/andon', { problem: 'x' })).body.id, 'ANDON-0001');
+  await stop();
+  await start();
+  assert.equal(num(await api('POST', '/andon', { problem: 'x' })), last + 1);
+  assert.equal((await api('POST', `/andon/ANDON-${String(last).padStart(4, '0')}/close`)).status, 404);
 });

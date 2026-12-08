@@ -85,7 +85,7 @@ Invoke-RestMethod -Method Post -Uri http://localhost:5678/webhook/andon -Headers
 - **Skenario A (eskalasi penuh)**: diamkan → L1, L2, L3 terkirim dalam ~2 menit; tile line di dashboard berubah kuning → oranye → merah berkedip (dengan sirene jika suara aktif).
 - **Skenario B (direspon)**: dalam 1 menit klik **👀 Saya ke lokasi** di Telegram atau **Ke lokasi** di dashboard → eskalasi berhenti, status `DITANGANI`.
 - **Skenario C (ditutup + catatan)**: klik **✅ Tangani** di Telegram → bot bertanya *"Apa tindakan yang dilakukan?"* → balas (reply) pesan itu → catatan tersimpan dan muncul di dashboard & laporan.
-- Lewat API:
+- Lewat API (ganti `ANDON-0001` dengan ID di dashboard):
   ```powershell
   $api = @{ 'X-Api-Token' = (Select-String .env -Pattern '^ANDON_API_TOKEN=(.*)').Matches.Groups[1].Value }
   Invoke-RestMethod -Method Post http://localhost:3000/andon/ANDON-0001/ack -Headers $api   -ContentType application/json -Body '{"by":"Leader Andi"}'
@@ -170,6 +170,20 @@ Seed juga mengisi hasil produksi contoh untuk tab OEE. Seed menghapus data lama,
 
 **Perhitungan**: durasi = `closedAt − createdAt` (andon yang belum closed dihitung sampai sekarang); waktu respon = `ackAt − createdAt`; MTTR = rata-rata durasi andon closed.
 
+## Backup & restore
+
+Data andon dan produksi otomatis disalin ke folder `backups\` di PC ini (di luar Docker, jadi aman dari `docker compose down -v`). Perubahan dicek setiap 10 menit, dengan satu file per jam. Sebelum reset atau restore, data lama juga disalin ke `sebelum-*.json`.
+
+```powershell
+.\restore-backup.ps1                          # lihat daftar backup
+.\restore-backup.ps1 andon-20261208-10.json   # pulihkan (dashboard mati beberapa detik)
+```
+
+- Yang disimpan: 48 file terbaru, file terakhir tiap hari untuk 90 hari, dan 20 salinan sebelum reset/restore.
+- Folder default masih satu disk dengan PC. Isi `BACKUP_DIR` di `.env` dengan folder di disk lain atau yang tersinkron, lalu `docker compose up -d`.
+- Status backup: `backup.ok` di `http://localhost:3000/health`.
+- Tidak termasuk: `.env` dan credential n8n. Simpan terpisah di tempat aman.
+
 ## Tes otomatis
 
 ```powershell
@@ -191,6 +205,6 @@ Menjalankan mock API di port & file data sementara (tidak mengganggu container),
 ## Catatan
 
 - Di dalam Docker, n8n memanggil API lewat `http://mock-api:3000` (bukan localhost).
-- Data mock API disimpan di volume `andon_data` (tetap ada saat restart). Hapus dengan `POST /andon/reset` (perlu `X-Api-Token`) atau `docker compose down -v`.
+- Data mock API disimpan di volume `andon_data` (tetap ada saat restart). Hapus dengan `POST /andon/reset` (perlu `X-Api-Token`) atau `docker compose down -v`. Setelah reset, nomor andon tetap berlanjut; hanya `down -v` yang mengulang nomor dari awal, jadi jangan klik tombol Telegram lama setelahnya.
 - Tombol Telegram memakai *long polling*; tidak aktif jika bot memakai webhook (mis. node *Telegram Trigger*).
 - Stop: `docker compose down` (tambah `-v` untuk hapus data n8n & andon).
