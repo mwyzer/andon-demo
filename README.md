@@ -170,6 +170,20 @@ Seed juga mengisi hasil produksi contoh untuk tab OEE. Seed menghapus data lama,
 
 **Perhitungan**: durasi = `closedAt − createdAt` (andon yang belum closed dihitung sampai sekarang); waktu respon = `ackAt − createdAt`; MTTR = rata-rata durasi andon closed.
 
+## Backup & restore
+
+Data andon dan produksi otomatis disalin ke folder `backups\` di PC ini (di luar Docker, jadi aman dari `docker compose down -v`). Perubahan dicek setiap 10 menit, dengan satu file per jam. Sebelum reset atau restore, data lama juga disalin ke `sebelum-*.json`.
+
+```powershell
+.\restore-backup.ps1                          # lihat daftar backup
+.\restore-backup.ps1 andon-20261208-10.json   # pulihkan (dashboard mati beberapa detik)
+```
+
+- Yang disimpan: 48 file terbaru, file terakhir tiap hari untuk 90 hari, dan 20 salinan sebelum reset/restore.
+- Folder default masih satu disk dengan PC. Isi `BACKUP_DIR` di `.env` dengan folder di disk lain atau yang tersinkron, lalu `docker compose up -d`.
+- Status backup: `backup.ok` di `http://localhost:3000/health`.
+- Tidak termasuk: `.env` dan credential n8n. Simpan terpisah di tempat aman.
+
 ## Tes otomatis
 
 ```powershell

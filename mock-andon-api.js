@@ -92,8 +92,10 @@ function save() {
     const tmp = DATA_FILE + '.tmp';
     fs.writeFileSync(tmp, JSON.stringify([...andons.values()], null, 2));
     fs.renameSync(tmp, DATA_FILE);
+    return true;
   } catch (e) {
     console.error('Gagal menyimpan data:', e.message);
+    return false;
   }
 }
 
@@ -116,8 +118,10 @@ function saveProduction() {
     fs.mkdirSync(path.dirname(PROD_FILE), { recursive: true });
     fs.writeFileSync(PROD_FILE + '.tmp', JSON.stringify(production, null, 2));
     fs.renameSync(PROD_FILE + '.tmp', PROD_FILE);
+    return true;
   } catch (e) {
     console.error('Gagal menyimpan data produksi:', e.message);
+    return false;
   }
 }
 
@@ -223,6 +227,62 @@ function closeAndon(andon, { handledBy, note, closedAt, ackAt } = {}) {
   andon.note = note || null;
   save();
   return andon;
+}
+
+// ---------- Backup ----------
+// Satu file per jam (hanya jika data berubah) di BACKUP_DIR. Disimpan: 48 file terbaru + file terakhir
+// tiap hari untuk 90 hari yang punya data + 20 salinan sebelum reset/restore. Kosong = backup mati.
+const BACKUP_DIR = (process.env.BACKUP_DIR || '').trim();
+const backupState = { enabled: !!BACKUP_DIR, ok: null, checkedAt: null };
+
+function writeBackup(prefix) {
+  if (!BACKUP_DIR || (!andons.size && !production.length)) return true; // data kosong tidak menimpa backup
+  try {
+    fs.mkdirSync(BACKUP_DIR, { recursive: true });
+    const d = new Date(), p = (n) => String(n).padStart(2, '0');
+    const day = `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}`;
+    const list = (re) => fs.readdirSync(BACKUP_DIR).filter((f) => re.test(f)).sort().reverse();
+    const hourly = /^andon-\d{8}-\d{2}\.json$/, before = /^sebelum-\d{8}-\d{6}-\d{3}\.json$/;
+    const data = JSON.stringify({ andons: [...andons.values()], production }, null, 2);
+    const last = list(hourly)[0];
+    if (prefix || !last || fs.readFileSync(path.join(BACKUP_DIR, last), 'utf8') !== data) {
+      const name = prefix
+        ? `${prefix}-${day}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}-${String(d.getMilliseconds()).padStart(3, '0')}.json`
+        : `andon-${day}-${p(d.getHours())}.json`;
+      const file = path.join(BACKUP_DIR, name);
+      fs.writeFileSync(file + '.tmp', data);
+      fs.renameSync(file + '.tmp', file);
+      console.log('Backup tersimpan:', name);
+    }
+    const files = list(hourly);
+    const daily = files.filter((f, i) => i === 0 || f.slice(6, 14) !== files[i - 1].slice(6, 14)).slice(0, 90);
+    const keep = new Set([...files.slice(0, 48), ...daily]);
+    for (const f of [...files.filter((x) => !keep.has(x)), ...list(before).slice(20)]) fs.unlinkSync(path.join(BACKUP_DIR, f));
+    backupState.ok = true;
+  } catch (e) {
+    console.error('BACKUP GAGAL:', e.message);
+    backupState.ok = false;
+  }
+  backupState.checkedAt = new Date().toISOString();
+  return backupState.ok;
+}
+
+// node mock-andon-api.js --restore <file>  (dipanggil restore-backup.ps1 saat server berhenti)
+function restoreBackup(name) {
+  const b = JSON.parse(fs.readFileSync(path.join(BACKUP_DIR, path.basename(name)), 'utf8'));
+  if (!Array.isArray(b.andons) || !Array.isArray(b.production)) throw new Error('isi file backup tidak valid');
+  if (!writeBackup('sebelum')) throw new Error('data sekarang gagal dibackup, restore dibatalkan');
+  andons.clear();
+  for (const a of b.andons) {
+    if (a.status !== 'closed') {
+      delete a.notified; // andon lama tidak boleh memicu notifikasi "belum direspon"
+      console.warn(`PERHATIAN: ${a.id} (${a.problem}) masih ${a.status} di backup. Cek dan tutup di dashboard.`);
+    }
+    andons.set(a.id, a);
+  }
+  production = b.production;
+  if (!save() || !saveProduction()) throw new Error('data gagal disimpan');
+  console.log(`Dipulihkan: ${andons.size} andon, ${production.length} catatan produksi`);
 }
 
 // ---------- Pemulihan eskalasi ----------
@@ -334,7 +394,7 @@ async function handle(req, res) {
 
   if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/dashboard')) return sendFile(res, 'dashboard.html');
   if (req.method === 'GET' && url.pathname === '/operator') return sendFile(res, 'operator.html');
-  if (req.method === 'GET' && url.pathname === '/health') return send(res, 200, { ok: true, telegramButtons: !!TG_TOKEN, voice: !!(TG_TOKEN && GEMINI_KEY), webhookToken: !!WEBHOOK_TOKEN });
+  if (req.method === 'GET' && url.pathname === '/health') return send(res, 200, { ok: true, telegramButtons: !!TG_TOKEN, voice: !!(TG_TOKEN && GEMINI_KEY), webhookToken: !!WEBHOOK_TOKEN, backup: backupState });
 
   // Halaman operator -> n8n (lewat server, supaya browser tidak kena CORS & token tidak terlihat di browser)
   if (req.method === 'POST' && url.pathname === '/trigger') {
@@ -381,6 +441,7 @@ async function handle(req, res) {
   if (parts[0] !== 'andon') return send(res, 404, { error: 'Not found' });
 
   if (parts.length === 2 && parts[1] === 'reset' && req.method === 'POST') {
+    if (!writeBackup('sebelum')) return send(res, 500, { error: 'Backup gagal, reset dibatalkan. Cek folder backup.' });
     andons.clear();
     leases.clear();
     seq = 0;
@@ -655,7 +716,11 @@ async function pollTelegram() {
 
 load();
 loadProduction();
-server.listen(PORT, () => {
+if (process.argv[2] === '--restore') {
+  try { restoreBackup(process.argv[3] || ''); } catch (e) { console.error('RESTORE GAGAL:', e.message); process.exitCode = 1; }
+} else server.listen(PORT, () => {
+  writeBackup();
+  setInterval(writeBackup, 10 * 60000, ''); // cek tiap 10 menit; file jam yang sama diperbarui
   console.log(`Mock Andon API listening on :${PORT}  (dashboard: /  operator: /operator)`);
   if (OPEN) console.warn('PERINGATAN: ANDON_API_TOKEN & ANDON_PIN kosong, API tanpa proteksi');
   if (TG_TOKEN) pollTelegram();

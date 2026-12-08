@@ -38,6 +38,7 @@ services:
       - "${ANDON_BIND:-0.0.0.0}:3000:3000"
     environment:
       - TZ=Asia/Jakarta
+      - BACKUP_DIR=/app/backups
       - TELEGRAM_BOT_TOKEN=${TELEGRAM_BOT_TOKEN:-}
       - ANDON_API_TOKEN=${ANDON_API_TOKEN:?isi ANDON_API_TOKEN di .env}
       - ANDON_PIN=${ANDON_PIN:?isi ANDON_PIN di .env}
@@ -51,6 +52,8 @@ services:
       - ./mock-andon-api.js:/app/mock-andon-api.js:ro
       - ./public:/app/public:ro
       - andon_data:/app/data
+      # backup otomatis di luar volume Docker; BACKUP_DIR bisa diarahkan ke drive lain / folder OneDrive
+      - "${BACKUP_DIR:-./backups}:/app/backups"
     restart: unless-stopped
 
 volumes:
