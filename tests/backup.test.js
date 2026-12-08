@@ -73,6 +73,7 @@ test('folder backup tidak bisa ditulis: reset dibatalkan, andon tetap jalan', as
   await start();
   assert.equal((await call('GET', '/health')).backup.ok, false);
   assert.match((await call('POST', '/andon/reset')).error, /Backup gagal/);
-  await call('POST', '/andon', { problem: 'x' });
+  // 0001 dipulihkan, 0002 dibuat sebelum restore: nomor tidak mundur
+  assert.equal((await call('POST', '/andon', { problem: 'x' })).id, 'ANDON-0003');
   assert.equal((await call('GET', '/andon')).length, 2);
 });

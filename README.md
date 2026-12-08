@@ -85,7 +85,7 @@ Invoke-RestMethod -Method Post -Uri http://localhost:5678/webhook/andon -Headers
 - **Skenario A (eskalasi penuh)**: diamkan → L1, L2, L3 terkirim dalam ~2 menit; tile line di dashboard berubah kuning → oranye → merah berkedip (dengan sirene jika suara aktif).
 - **Skenario B (direspon)**: dalam 1 menit klik **👀 Saya ke lokasi** di Telegram atau **Ke lokasi** di dashboard → eskalasi berhenti, status `DITANGANI`.
 - **Skenario C (ditutup + catatan)**: klik **✅ Tangani** di Telegram → bot bertanya *"Apa tindakan yang dilakukan?"* → balas (reply) pesan itu → catatan tersimpan dan muncul di dashboard & laporan.
-- Lewat API:
+- Lewat API (ganti `ANDON-0001` dengan ID di dashboard):
   ```powershell
   $api = @{ 'X-Api-Token' = (Select-String .env -Pattern '^ANDON_API_TOKEN=(.*)').Matches.Groups[1].Value }
   Invoke-RestMethod -Method Post http://localhost:3000/andon/ANDON-0001/ack -Headers $api   -ContentType application/json -Body '{"by":"Leader Andi"}'
@@ -205,6 +205,6 @@ Menjalankan mock API di port & file data sementara (tidak mengganggu container),
 ## Catatan
 
 - Di dalam Docker, n8n memanggil API lewat `http://mock-api:3000` (bukan localhost).
-- Data mock API disimpan di volume `andon_data` (tetap ada saat restart). Hapus dengan `POST /andon/reset` (perlu `X-Api-Token`) atau `docker compose down -v`.
+- Data mock API disimpan di volume `andon_data` (tetap ada saat restart). Hapus dengan `POST /andon/reset` (perlu `X-Api-Token`) atau `docker compose down -v`. Setelah reset, nomor andon tetap berlanjut; hanya `down -v` yang mengulang nomor dari awal, jadi jangan klik tombol Telegram lama setelahnya.
 - Tombol Telegram memakai *long polling*; tidak aktif jika bot memakai webhook (mis. node *Telegram Trigger*).
 - Stop: `docker compose down` (tambah `-v` untuk hapus data n8n & andon).

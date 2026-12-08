@@ -75,8 +75,8 @@ Target pilot di bawah adalah usulan. Ukur baseline sebelum pilot dimulai.
 
 | ID | Kebutuhan | Kriteria selesai |
 | --- | --- | --- |
-| P0-1 | **ID andon tidak dipakai ulang setelah reset.** Nomor kembali ke `ANDON-0001`, sehingga tombol Telegram lama bisa menutup andon baru dan cache suara bisa mengumumkan lokasi lama. | Setelah reset, tombol dan suara lama tidak pernah mengenai andon baru; ada tes |
-| P0-2 | **Penutupan kedua tidak menimpa yang pertama.** Lewat API/dashboard, menutup andon `closed` mengganti waktu, nama, dan catatan. | Data penutupan pertama tetap; ada tes |
+| P0-1 | ✅ **ID andon tidak dipakai ulang setelah reset.** Sebelumnya nomor kembali ke `ANDON-0001`, sehingga tombol Telegram lama bisa menutup andon baru dan cache suara bisa mengumumkan lokasi lama. | Setelah reset, tombol dan suara lama tidak pernah mengenai andon baru; ada tes |
+| P0-2 | ✅ **Penutupan kedua tidak menimpa yang pertama.** Sebelumnya, lewat API/dashboard, menutup andon `closed` mengganti waktu, nama, dan catatan. | Data penutupan pertama tetap; ada tes |
 | P0-3 | **Pengingat untuk andon `ack` yang tidak selesai.** Saat ini eskalasi berhenti total setelah "Saya ke lokasi", walau tidak ada yang datang. | Lewat batas waktu (usulan: 15 menit; bahaya: 3 menit), penanggung jawab dan Supervisor diingatkan; tetap jalan setelah restart |
 | P0-4 | **Jeda eskalasi bisa diatur di satu tempat.** Angka 1 menit tersebar di n8n, API, dashboard, dan teks suara. | Jeda L2/L3 diatur lewat `.env` dan semua bagian mengikutinya |
 | P0-5 | **Pemantauan dari luar PC.** Jika PC mati, tidak ada yang memberi tahu. | Admin mendapat peringatan ≤ 5 menit setelah PC, n8n, atau API mati; `backup.ok = false` juga memicu peringatan |

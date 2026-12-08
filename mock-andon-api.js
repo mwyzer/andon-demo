@@ -70,9 +70,19 @@ function keepCorrupt(file, e) {
   try { fs.renameSync(file, `${file}.rusak-${Date.now()}`); } catch (err) { console.error('Gagal menyisihkan file:', err.message); }
 }
 const andons = new Map();
+// Nomor terakhir disimpan terpisah dan tidak pernah mundur (juga setelah reset/restore),
+// supaya tombol Telegram & suara andon lama tidak mengenai andon baru.
+const SEQ_FILE = path.join(path.dirname(DATA_FILE), 'seq.json');
 let seq = 0;
 
 function load() {
+  try {
+    const n = JSON.parse(fs.readFileSync(SEQ_FILE, 'utf8'));
+    if (!Number.isSafeInteger(n) || n < 0) throw new Error('nomor urut tidak valid');
+    seq = n;
+  } catch (e) {
+    keepCorrupt(SEQ_FILE, e);
+  }
   try {
     const list = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'));
     for (const a of list) {
@@ -89,6 +99,8 @@ function load() {
 function save() {
   try {
     fs.mkdirSync(path.dirname(DATA_FILE), { recursive: true });
+    fs.writeFileSync(SEQ_FILE + '.tmp', JSON.stringify(seq));
+    fs.renameSync(SEQ_FILE + '.tmp', SEQ_FILE);
     const tmp = DATA_FILE + '.tmp';
     fs.writeFileSync(tmp, JSON.stringify([...andons.values()], null, 2));
     fs.renameSync(tmp, DATA_FILE);
@@ -216,6 +228,7 @@ function ackAndon(andon, { by, ackAt } = {}) {
 }
 
 function closeAndon(andon, { handledBy, note, closedAt, ackAt } = {}) {
+  if (andon.status === 'closed') return andon; // penutupan pertama yang berlaku; catatan diubah lewat /note
   if (!andon.ackAt) {
     // ditutup langsung tanpa "Saya ke lokasi": waktu respon = waktu tutup
     andon.ackAt = ackAt || closedAt || new Date().toISOString();
@@ -444,8 +457,7 @@ async function handle(req, res) {
     if (!writeBackup('sebelum')) return send(res, 500, { error: 'Backup gagal, reset dibatalkan. Cek folder backup.' });
     andons.clear();
     leases.clear();
-    seq = 0;
-    save();
+    save(); // seq sengaja tidak direset
     production = [];
     saveProduction();
     return send(res, 200, { ok: true });
