@@ -49,6 +49,8 @@ test('buat andon & reset hanya dengan API token; membaca tetap terbuka', async (
   assert.equal(await status('POST', '/andon', svc, '{"problem":"x"}'), 201);
   assert.equal(await status('POST', '/andon/reset'), 401);
   assert.equal(await status('POST', '/andon/ANDON-0001/voice'), 401);
+  assert.equal(await status('POST', '/andon/ANDON-0001/notified'), 401);
+  assert.equal(await status('POST', '/escalations/claim'), 401);
   assert.equal(await status('GET', '/andon'), 200);
 });
 

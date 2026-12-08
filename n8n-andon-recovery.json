@@ -1,0 +1,232 @@
+{
+  "name": "Andon Pemulihan Eskalasi",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "seconds",
+              "secondsInterval": 30
+            }
+          ]
+        }
+      },
+      "id": "r1",
+      "name": "Setiap 30 detik",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://mock-api:3000/escalations/claim",
+        "options": {
+          "timeout": 5000
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Api-Token",
+              "value": "={{ $env.ANDON_API_TOKEN || '' }}"
+            }
+          ]
+        }
+      },
+      "id": "r2",
+      "name": "Ambil Eskalasi Terlewat",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const chats = {\n  1: (a) => [$env.TELEGRAM_CHAT_ID, $env['TELEGRAM_CHAT_ID_' + String(a.category).toUpperCase()]],\n  2: () => [$env.TELEGRAM_CHAT_ID_SUPERVISOR || $env.TELEGRAM_CHAT_ID],\n  3: () => [$env.TELEGRAM_CHAT_ID_MANAGER || $env.TELEGRAM_CHAT_ID],\n};\nconst title = { 1: '🟡 ANDON L1 — Team Leader & ', 2: '🟠 ESKALASI L2 — Supervisor', 3: '🔴 ESKALASI L3 — Manager Produksi' };\nconst out = [];\nfor (const a of $input.first().json.due || []) {\n  const text = [\n    a.danger ? '⚠️⚠️ BAHAYA — KONDISI TIDAK AMAN ⚠️⚠️' : '',\n    title[a.level] + (a.level === 1 ? a.pic : ''),\n    '🔁 Notifikasi terlambat: sistem sempat terputus. Andon ini BELUM direspon!',\n    'ID: ' + a.id,\n    'Kategori: ' + a.category + ' → PIC: ' + a.pic,\n    'Line: ' + a.line + ' / Station: ' + a.station,\n    'Masalah: ' + a.problem,\n    'Operator: ' + a.operator,\n    'Ditarik: ' + DateTime.fromISO(a.createdAt).setZone('Asia/Jakarta').toFormat('dd-MM-yyyy HH:mm:ss') + ' WIB',\n  ].filter(Boolean).join('\\n').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\n  for (const chat of new Set(chats[a.level](a).filter(Boolean))) out.push({ json: { id: a.id, level: a.level, chat, text } });\n}\nreturn out;"
+      },
+      "id": "r3",
+      "name": "Siapkan Pesan",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chat }}",
+        "text": "={{ $json.text }}",
+        "replyMarkup": "inlineKeyboard",
+        "inlineKeyboard": {
+          "rows": [
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "text": "👀 Saya ke lokasi",
+                    "additionalFields": {
+                      "callback_data": "=ack:{{ $json.id }}"
+                    }
+                  },
+                  {
+                    "text": "✅ Tangani",
+                    "additionalFields": {
+                      "callback_data": "=close:{{ $json.id }}"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      },
+      "id": "r4",
+      "name": "Telegram Pemulihan",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        660,
+        0
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=http://mock-api:3000/andon/{{ $('Siapkan Pesan').all()[$itemIndex].json.id }}/notified",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ level: $('Siapkan Pesan').all()[$itemIndex].json.level, ok: $json.ok === true }) }}",
+        "options": {
+          "timeout": 5000
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Api-Token",
+              "value": "={{ $env.ANDON_API_TOKEN || '' }}"
+            }
+          ]
+        }
+      },
+      "id": "r5",
+      "name": "Catat Terkirim",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        880,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=http://mock-api:3000/andon/{{ $('Siapkan Pesan').all()[$itemIndex].json.id }}/voice",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ level: $('Siapkan Pesan').all()[$itemIndex].json.level, chatId: $('Siapkan Pesan').all()[$itemIndex].json.chat }) }}",
+        "options": {
+          "timeout": 5000
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Api-Token",
+              "value": "={{ $env.ANDON_API_TOKEN || '' }}"
+            }
+          ]
+        }
+      },
+      "id": "r6",
+      "name": "Suara Pemulihan",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1100,
+        0
+      ],
+      "onError": "continueRegularOutput"
+    }
+  ],
+  "connections": {
+    "Setiap 30 detik": {
+      "main": [
+        [
+          {
+            "node": "Ambil Eskalasi Terlewat",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ambil Eskalasi Terlewat": {
+      "main": [
+        [
+          {
+            "node": "Siapkan Pesan",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Siapkan Pesan": {
+      "main": [
+        [
+          {
+            "node": "Telegram Pemulihan",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Telegram Pemulihan": {
+      "main": [
+        [
+          {
+            "node": "Catat Terkirim",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Catat Terkirim": {
+      "main": [
+        [
+          {
+            "node": "Suara Pemulihan",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Jakarta",
+    "saveDataSuccessExecution": "none"
+  }
+}
