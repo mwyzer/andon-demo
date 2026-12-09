@@ -241,11 +241,11 @@
     },
     {
       "parameters": {
-        "amount": "={{ $('Simpan Andon (API)').first().json.danger ? 1 : 60 }}",
+        "amount": "={{ $('Simpan Andon (API)').first().json.danger ? 1 : Math.round(($('Simpan Andon (API)').first().json.escMin || { l2: 1, l3: 2 }).l2 * 60) }}",
         "unit": "seconds"
       },
       "id": "a5",
-      "name": "Tunggu 1 menit (L1)",
+      "name": "Tunggu sebelum L2",
       "type": "n8n-nodes-base.wait",
       "typeVersion": 1.1,
       "position": [
@@ -316,7 +316,7 @@
     {
       "parameters": {
         "chatId": "={{ $('Config').first().json.supervisorChatId }}",
-        "text": "={{ [\n  $('Simpan Andon (API)').first().json.danger ? '⚠️⚠️ BAHAYA — KONDISI TIDAK AMAN ⚠️⚠️' : '',\n  '🟠 ESKALASI L2 — Supervisor',\n  'Andon ' + $('Simpan Andon (API)').first().json.id + ($('Simpan Andon (API)').first().json.danger ? ' berbahaya: langsung dieskalasi!' : ' belum direspon > 1 menit!'),\n  'Kategori: ' + $('Simpan Andon (API)').first().json.category + ' → PIC: ' + $('Simpan Andon (API)').first().json.pic,\n  'Line: ' + $('Simpan Andon (API)').first().json.line + ' / Station: ' + $('Simpan Andon (API)').first().json.station,\n  'Masalah: ' + $('Simpan Andon (API)').first().json.problem\n].filter(Boolean).join('\\n').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') }}",
+        "text": "={{ [\n  $('Simpan Andon (API)').first().json.danger ? '⚠️⚠️ BAHAYA — KONDISI TIDAK AMAN ⚠️⚠️' : '',\n  '🟠 ESKALASI L2 — Supervisor',\n  'Andon ' + $('Simpan Andon (API)').first().json.id + ($('Simpan Andon (API)').first().json.danger ? ' berbahaya: langsung dieskalasi!' : ' belum direspon > ' + ($('Simpan Andon (API)').first().json.escMin || { l2: 1, l3: 2 }).l2 + ' menit!'),\n  'Kategori: ' + $('Simpan Andon (API)').first().json.category + ' → PIC: ' + $('Simpan Andon (API)').first().json.pic,\n  'Line: ' + $('Simpan Andon (API)').first().json.line + ' / Station: ' + $('Simpan Andon (API)').first().json.station,\n  'Masalah: ' + $('Simpan Andon (API)').first().json.problem\n].filter(Boolean).join('\\n').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') }}",
         "replyMarkup": "inlineKeyboard",
         "inlineKeyboard": {
           "rows": [
@@ -360,11 +360,11 @@
     },
     {
       "parameters": {
-        "amount": "={{ $('Simpan Andon (API)').first().json.danger ? 1 : 60 }}",
+        "amount": "={{ $('Simpan Andon (API)').first().json.danger ? 1 : Math.round((($('Simpan Andon (API)').first().json.escMin || { l2: 1, l3: 2 }).l3 - ($('Simpan Andon (API)').first().json.escMin || { l2: 1, l3: 2 }).l2) * 60) }}",
         "unit": "seconds"
       },
       "id": "a9",
-      "name": "Tunggu 1 menit (L2)",
+      "name": "Tunggu sebelum L3",
       "type": "n8n-nodes-base.wait",
       "typeVersion": 1.1,
       "position": [
@@ -435,7 +435,7 @@
     {
       "parameters": {
         "chatId": "={{ $('Config').first().json.managerChatId }}",
-        "text": "={{ [\n  $('Simpan Andon (API)').first().json.danger ? '⚠️⚠️ BAHAYA — KONDISI TIDAK AMAN ⚠️⚠️' : '',\n  '🔴 ESKALASI L3 — Manager Produksi',\n  'Andon ' + $('Simpan Andon (API)').first().json.id + ($('Simpan Andon (API)').first().json.danger ? ' berbahaya: langsung dieskalasi!' : ' belum direspon > 2 menit! Line berisiko stop.'),\n  'Kategori: ' + $('Simpan Andon (API)').first().json.category + ' → PIC: ' + $('Simpan Andon (API)').first().json.pic,\n  'Line: ' + $('Simpan Andon (API)').first().json.line + ' / Station: ' + $('Simpan Andon (API)').first().json.station,\n  'Masalah: ' + $('Simpan Andon (API)').first().json.problem\n].filter(Boolean).join('\\n').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') }}",
+        "text": "={{ [\n  $('Simpan Andon (API)').first().json.danger ? '⚠️⚠️ BAHAYA — KONDISI TIDAK AMAN ⚠️⚠️' : '',\n  '🔴 ESKALASI L3 — Manager Produksi',\n  'Andon ' + $('Simpan Andon (API)').first().json.id + ($('Simpan Andon (API)').first().json.danger ? ' berbahaya: langsung dieskalasi!' : ' belum direspon > ' + ($('Simpan Andon (API)').first().json.escMin || { l2: 1, l3: 2 }).l3 + ' menit! Line berisiko stop.'),\n  'Kategori: ' + $('Simpan Andon (API)').first().json.category + ' → PIC: ' + $('Simpan Andon (API)').first().json.pic,\n  'Line: ' + $('Simpan Andon (API)').first().json.line + ' / Station: ' + $('Simpan Andon (API)').first().json.station,\n  'Masalah: ' + $('Simpan Andon (API)').first().json.problem\n].filter(Boolean).join('\\n').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') }}",
         "replyMarkup": "inlineKeyboard",
         "inlineKeyboard": {
           "rows": [
@@ -874,7 +874,7 @@
         ]
       ]
     },
-    "Tunggu 1 menit (L1)": {
+    "Tunggu sebelum L2": {
       "main": [
         [
           {
@@ -925,7 +925,7 @@
         ]
       ]
     },
-    "Tunggu 1 menit (L2)": {
+    "Tunggu sebelum L3": {
       "main": [
         [
           {
@@ -969,7 +969,7 @@
       "main": [
         [
           {
-            "node": "Tunggu 1 menit (L1)",
+            "node": "Tunggu sebelum L2",
             "type": "main",
             "index": 0
           }
@@ -980,7 +980,7 @@
       "main": [
         [
           {
-            "node": "Tunggu 1 menit (L2)",
+            "node": "Tunggu sebelum L3",
             "type": "main",
             "index": 0
           }

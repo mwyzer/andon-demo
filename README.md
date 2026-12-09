@@ -2,7 +2,7 @@
 
 Operator menarik Andon → n8n menerima via webhook (dengan token) → simpan ke mock API (kategori 4M & PIC otomatis) → notifikasi Telegram ke **Team Leader + PIC (L1)**.
 Kalau setelah 1 menit belum ada yang merespon → eskalasi ke **Supervisor (L2)**; 1 menit lagi → **Manager (L3)**.
-Begitu Leader klik **👀 Saya ke lokasi** atau **✅ Tangani**, eskalasi berhenti. (Durasi dibuat pendek untuk demo.)
+Begitu Leader klik **👀 Saya ke lokasi** atau **✅ Tangani**, eskalasi berhenti. (Durasi dibuat pendek untuk demo; atur dengan `ESC_L2_MIN` dan `ESC_L3_MIN` di `.env`.)
 
 ```
 Webhook → Token Valid? ─tidak→ 401
@@ -17,7 +17,7 @@ Status Andon: `open` (belum direspon) → `ack` (Leader menuju lokasi, eskalasi 
 - **API Andon mati saat andon ditarik**: pemanggil webhook mendapat 503 (bukan "diterima") dan pesan darurat dikirim ke semua chat eskalasi.
 - **Telegram gagal**: dicoba 3x, lalu eskalasi tetap lanjut ke level berikutnya.
 - **Status tidak bisa dicek**: dianggap belum direspon, jadi eskalasi tetap jalan.
-- **Andon bahaya** (dari tombol BAHAYA atau kata kunci api, asap, cedera, dll.): L1, L2, dan L3 dikirim berturut-turut tanpa menunggu 1 menit.
+- **Andon bahaya** (dari tombol BAHAYA atau kata kunci api, asap, cedera, dll.): L1, L2, dan L3 dikirim berturut-turut tanpa menunggu jeda.
 - **Sudah direspon tetapi belum ditutup**: setelah 15 menit (bahaya: 3 menit), satu pengingat ⏰ dikirim ke Leader, PIC, dan Supervisor, ditambah Manager untuk andon bahaya. Dikirim oleh workflow *Andon Pemulihan Eskalasi*, jadi tetap jalan setelah restart.
 - **n8n / PC restart di tengah eskalasi**: workflow *Andon Pemulihan Eskalasi* mengecek setiap 30 detik dan mengirim level yang belum terkirim (bertanda 🔁) selama andon masih `open`. Level yang gagal karena Telegram terputus juga dikirim ulang. Dalam kasus langka pesan bisa dobel; itu lebih aman daripada hilang.
 - **Batasan**: selama PC, Docker, atau n8n mati, tidak ada notifikasi yang terkirim dan andon baru tidak bisa ditarik (panel menampilkan gagal). Siapkan prosedur manual.
@@ -61,6 +61,7 @@ docker compose ps
 | `ANDON_WEBHOOK_TOKEN` | Token rahasia webhook Andon (header `X-Andon-Token`). Kosong = webhook terbuka. |
 | `ANDON_API_TOKEN` | **Wajib.** Token n8n & skrip ke API Andon (header `X-Api-Token`). |
 | `ANDON_PIN` | **Wajib.** PIN untuk merespon/menutup andon & input produksi di dashboard, cukup sekali per perangkat. |
+| `ESC_L2_MIN` / `ESC_L3_MIN` | Opsional: menit sejak andon ditarik sampai eskalasi ke L2 / L3. Default 1 dan 2× L2. Berlaku untuk andon baru; tidak berlaku untuk andon bahaya. |
 | `ACK_REMIND_MIN` / `ACK_REMIND_DANGER_MIN` | Opsional: menit sampai pengingat andon yang belum ditutup. Default 15 dan 3. |
 | `N8N_BIND` / `ANDON_BIND` | Opsional: alamat port. Default `127.0.0.1` (n8n) dan `0.0.0.0` (dashboard & panel operator). |
 

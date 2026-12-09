@@ -91,6 +91,35 @@ test('pesan pengingat: Leader, PIC & Supervisor; Manager hanya jika bahaya', () 
   assert.match(l2.text, /BELUM direspon/);
 });
 
+test('jeda L2/L3 dari env; andon yang sudah ada memakai jeda lamanya', async () => {
+  const lama = await pull(130);
+  Object.assign(process.env, { ESC_L2_MIN: '5', ESC_L3_MIN: '8' });
+  try {
+    await stop();
+    await start();
+    const a = await pull(290), b = await pull(340), c = await pull(520);
+    assert.deepEqual((await claim()).sort(), [`${lama}:1`, `${lama}:2`, `${a}:1`, `${b}:1`, `${b}:2`, `${c}:1`, `${c}:2`, `${c}:3`]);
+    process.env.ESC_L3_MIN = '4'; // tidak valid: lebih cepat dari L2
+    await stop();
+    await start();
+    assert.deepEqual((await post('/andon', { problem: 'x' })).escMin, { l2: 5, l3: 10 });
+  } finally {
+    delete process.env.ESC_L2_MIN;
+    delete process.env.ESC_L3_MIN;
+    await stop();
+    await start();
+  }
+});
+
+test('workflow eskalasi: waktu tunggu mengikuti escMin, bahaya 1 detik', () => {
+  const wf = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'n8n-andon-escalation.json'), 'utf8'));
+  const wait = (name, json) => new Function('$', 'return ' + wf.nodes.find((x) => x.name === name).parameters.amount.slice(3, -2))(() => ({ first: () => ({ json }) }));
+  const escMin = { l2: 5, l3: 8 };
+  assert.deepEqual(['Tunggu sebelum L2', 'Tunggu sebelum L3'].map((x) => wait(x, { escMin })), [300, 180]);
+  assert.deepEqual(['Tunggu sebelum L2', 'Tunggu sebelum L3'].map((x) => wait(x, { escMin, danger: true })), [1, 1]);
+  assert.equal(wait('Tunggu sebelum L3', {}), 60, 'API versi lama');
+});
+
 test('ack, closed, dan data seed tidak dieskalasi', async () => {
   await post(`/andon/${await pull(500)}/ack`);
   await post(`/andon/${await pull(500)}/close`);

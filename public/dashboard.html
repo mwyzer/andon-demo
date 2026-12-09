@@ -275,8 +275,8 @@
 </main>
 
 <script>
-// Level mengikuti workflow eskalasi: L1 saat ditarik, L2 setelah 1 menit, L3 setelah 2 menit (selama belum direspon).
-const ESC_MIN = { l2: 1, l3: 2 };
+// Level mengikuti workflow eskalasi: L1 saat ditarik, L2 & L3 sesuai a.escMin dari API (selama belum direspon).
+const escMin = (a) => a.escMin || { l2: 1, l3: 2 }; // andon lama: 1 & 2 menit
 const DEFAULT_LINES = ['Assembly Line 2', 'Welding Line 1', 'Press Line 3', 'Paint Line 1'];
 let data = [];
 let firstLoad = true;
@@ -299,7 +299,7 @@ function level(a, now) {
   if (a.status === 'ack') return 'ack';
   if (a.danger) return 'l3'; // andon bahaya langsung dieskalasi ke semua level
   const m = mins(a.createdAt, now);
-  return m >= ESC_MIN.l3 ? 'l3' : m >= ESC_MIN.l2 ? 'l2' : 'l1';
+  return m >= escMin(a).l3 ? 'l3' : m >= escMin(a).l2 ? 'l2' : 'l1';
 }
 const label = { ack: 'DITANGANI', l1: 'L1', l2: 'L2', l3: 'L3' };
 const rank = { ack: 0, l1: 1, l2: 2, l3: 3 };
@@ -350,8 +350,8 @@ function dangerAlert() {
 function voiceText(a, n) {
   const where = `${a.line}, ${a.station}. Masalah: ${a.problem}.`;
   const body = a.danger ? `Andon di ${where} Team Leader, Supervisor, dan Manager, segera ke lokasi.`
-    : n === 3 ? `Perhatian Manager Produksi! Eskalasi level tiga. Andon di ${where} Belum direspon lebih dari dua menit. Line berisiko berhenti.`
-    : n === 2 ? `Perhatian Supervisor! Eskalasi level dua. Andon di ${where} Belum direspon lebih dari satu menit.`
+    : n === 3 ? `Perhatian Manager Produksi! Eskalasi level tiga. Andon di ${where} Belum direspon lebih dari ${escMin(a).l3} menit. Line berisiko berhenti.`
+    : n === 2 ? `Perhatian Supervisor! Eskalasi level dua. Andon di ${where} Belum direspon lebih dari ${escMin(a).l2} menit.`
     : `Perhatian! Andon di ${where} Kategori ${a.category}. ${a.pic} dan Team Leader, segera ke lokasi.`;
   return (a.danger ? 'Bahaya! Bahaya! Kondisi tidak aman. ' : '') + body;
 }
