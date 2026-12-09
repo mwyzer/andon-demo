@@ -24,7 +24,7 @@
     {
       "parameters": {
         "method": "POST",
-        "url": "http://mock-api:3000/escalations/claim",
+        "url": "http://mock-api:3000/escalations/claim?reminders=1",
         "options": {
           "timeout": 5000
         },
@@ -49,7 +49,7 @@
     },
     {
       "parameters": {
-        "jsCode": "const chats = {\n  1: (a) => [$env.TELEGRAM_CHAT_ID, $env['TELEGRAM_CHAT_ID_' + String(a.category).toUpperCase()]],\n  2: () => [$env.TELEGRAM_CHAT_ID_SUPERVISOR || $env.TELEGRAM_CHAT_ID],\n  3: () => [$env.TELEGRAM_CHAT_ID_MANAGER || $env.TELEGRAM_CHAT_ID],\n};\nconst title = { 1: '🟡 ANDON L1 — Team Leader & ', 2: '🟠 ESKALASI L2 — Supervisor', 3: '🔴 ESKALASI L3 — Manager Produksi' };\nconst out = [];\nfor (const a of $input.first().json.due || []) {\n  const text = [\n    a.danger ? '⚠️⚠️ BAHAYA — KONDISI TIDAK AMAN ⚠️⚠️' : '',\n    title[a.level] + (a.level === 1 ? a.pic : ''),\n    '🔁 Notifikasi terlambat: sistem sempat terputus. Andon ini BELUM direspon!',\n    'ID: ' + a.id,\n    'Kategori: ' + a.category + ' → PIC: ' + a.pic,\n    'Line: ' + a.line + ' / Station: ' + a.station,\n    'Masalah: ' + a.problem,\n    'Operator: ' + a.operator,\n    'Ditarik: ' + DateTime.fromISO(a.createdAt).setZone('Asia/Jakarta').toFormat('dd-MM-yyyy HH:mm:ss') + ' WIB',\n  ].filter(Boolean).join('\\n').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\n  for (const chat of new Set(chats[a.level](a).filter(Boolean))) out.push({ json: { id: a.id, level: a.level, chat, text } });\n}\nreturn out;"
+        "jsCode": "const chats = {\n  1: (a) => [$env.TELEGRAM_CHAT_ID, $env['TELEGRAM_CHAT_ID_' + String(a.category).toUpperCase()]],\n  2: () => [$env.TELEGRAM_CHAT_ID_SUPERVISOR || $env.TELEGRAM_CHAT_ID],\n  3: () => [$env.TELEGRAM_CHAT_ID_MANAGER || $env.TELEGRAM_CHAT_ID],\n  // pengingat: Leader + PIC + Supervisor, ditambah Manager jika bahaya\n  4: (a) => [...chats[1](a), ...chats[2](a), ...(a.danger ? chats[3](a) : [])],\n};\nconst title = { 1: '🟡 ANDON L1 — Team Leader & ', 2: '🟠 ESKALASI L2 — Supervisor', 3: '🔴 ESKALASI L3 — Manager Produksi', 4: '⏰ PENGINGAT — Andon BELUM SELESAI' };\nconst wib = (t) => DateTime.fromISO(t).setZone('Asia/Jakarta').toFormat('dd-MM-yyyy HH:mm:ss') + ' WIB';\nconst out = [];\nfor (const a of $input.first().json.due || []) {\n  const text = [\n    a.danger ? '⚠️⚠️ BAHAYA — KONDISI TIDAK AMAN ⚠️⚠️' : '',\n    title[a.level] + (a.level === 1 ? a.pic : ''),\n    a.level === 4\n      ? 'Direspon ' + a.ackBy + ' pada ' + wib(a.ackAt) + ', tetapi belum ditutup. Supervisor, mohon cek ke lokasi. Jika sudah selesai, klik Tangani.'\n      : '🔁 Notifikasi terlambat: sistem sempat terputus. Andon ini BELUM direspon!',\n    'ID: ' + a.id,\n    'Kategori: ' + a.category + ' → PIC: ' + a.pic,\n    'Line: ' + a.line + ' / Station: ' + a.station,\n    'Masalah: ' + a.problem,\n    'Operator: ' + a.operator,\n    'Ditarik: ' + wib(a.createdAt),\n  ].filter(Boolean).join('\\n').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\n  for (const chat of new Set(chats[a.level](a).filter(Boolean))) out.push({ json: { id: a.id, level: a.level, chat, text, ackText: a.level === 4 ? '👀 ' + a.ackBy + ' menuju lokasi' : '👀 Saya ke lokasi', ackData: a.level === 4 ? 'noop' : 'ack:' + a.id } });\n}\nreturn out;"
       },
       "id": "r3",
       "name": "Siapkan Pesan",
@@ -71,9 +71,9 @@
               "row": {
                 "buttons": [
                   {
-                    "text": "👀 Saya ke lokasi",
+                    "text": "={{ $json.ackText }}",
                     "additionalFields": {
-                      "callback_data": "=ack:{{ $json.id }}"
+                      "callback_data": "={{ $json.ackData }}"
                     }
                   },
                   {

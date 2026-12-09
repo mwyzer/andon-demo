@@ -28,6 +28,7 @@ Tulis "UJI COBA" di kolom **Masalah lain** untuk setiap andon biasa. Tutup semua
 | A4 | Tarik andon, respon dan tutup dari dashboard | PIN diminta sekali di perangkat baru; eskalasi berhenti | |
 | A5 | Tekan **⚠ BAHAYA**, pilih lokasi dan **Bahaya lain** | L1, L2, dan L3 terkirim berturut-turut tanpa jeda 1 menit; sirene terdengar di area kerja | |
 | A6 | Tarik andon dengan masalah "UJI COBA sensor rusak", lalu "UJI COBA material habis" | Kategori Machine, lalu Material; chat PIC yang sesuai menerima L1 jika diisi | |
+| A7 | Tarik andon biasa dan andon BAHAYA, klik **👀 Saya ke lokasi** di keduanya, jangan ditutup | Satu pengingat ⏰ per andon: bahaya sekitar 3 menit, biasa sekitar 15 menit; Supervisor menerima keduanya, Manager hanya yang bahaya (jika chat dipisah) | |
 
 ## B. Gangguan
 

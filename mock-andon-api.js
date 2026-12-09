@@ -9,8 +9,8 @@
 //   POST /andon/:id/note     -> isi/ubah catatan tindakan {note}
 //   POST /andon/:id/voice    -> kirim pesan suara (Gemini TTS) ke Telegram {level: 1|2|3, chatId}; balas 202, proses di latar
 //   GET  /andon/:id/voice?level=1|2|3 -> pengumuman suara (WAV) untuk dashboard; di-cache per andon & level
-//   POST /andon/:id/notified -> catat notifikasi level yang terkirim {level: 1|2|3, ok: true}
-//   POST /escalations/claim  -> ambil eskalasi yang terlewat (dipakai workflow pemulihan)
+//   POST /andon/:id/notified -> catat notifikasi level yang terkirim {level: 1|2|3|4, ok: true}; 4 = pengingat belum selesai
+//   POST /escalations/claim  -> ambil eskalasi yang terlewat (dipakai workflow pemulihan); ?reminders=1: termasuk pengingat andon ack yang belum ditutup
 //   POST /andon/reset        -> hapus semua data andon & produksi (untuk demo)
 //   GET  /production         -> daftar hasil produksi
 //   POST /production         -> catat hasil produksi {line, start, end, total, reject, breakMin, cycleSec}
@@ -306,13 +306,22 @@ const GRACE_MS = 30000; // beri waktu alur utama selesai mengirim, supaya tidak 
 const LEASE_MS = 90000; // sudah diambil tetapi tidak dikonfirmasi terkirim: boleh diambil lagi
 const leases = new Map(); // "id:level" -> waktu diambil
 
-function claimEscalations(now = Date.now()) {
+// Level 4 = pengingat (sekali) untuk andon yang sudah direspon tetapi belum ditutup setelah sekian menit.
+// Hanya diberikan jika diminta, supaya workflow versi lama yang belum mengenal level 4 tidak error.
+const minutes = (v, fallback) => (Number(v) > 0 ? Number(v) : fallback);
+const ACK_REMIND_MIN = minutes(process.env.ACK_REMIND_MIN, 15);
+const ACK_REMIND_DANGER_MIN = minutes(process.env.ACK_REMIND_DANGER_MIN, 3);
+
+function claimEscalations(reminders, now = Date.now()) {
   for (const [k, t] of leases) if (now - t >= LEASE_MS) leases.delete(k);
   const due = [];
   for (const a of andons.values()) {
-    if (a.status !== 'open' || !a.notified) continue;
-    for (const level of [1, 2, 3]) {
-      const dueAt = Date.parse(a.createdAt) + (a.danger ? 0 : (level - 1) * 60000) + GRACE_MS;
+    if (a.status === 'closed' || !a.notified || (a.status === 'ack' && !reminders)) continue;
+    const remindMin = a.danger ? ACK_REMIND_DANGER_MIN : ACK_REMIND_MIN;
+    for (const level of a.status === 'ack' ? [4] : [1, 2, 3]) {
+      const dueAt = level === 4
+        ? Date.parse(a.ackAt) + remindMin * 60000
+        : Date.parse(a.createdAt) + (a.danger ? 0 : (level - 1) * 60000) + GRACE_MS;
       const key = `${a.id}:${level}`;
       if (a.notified[level] || now < dueAt || leases.has(key)) continue;
       leases.set(key, now);
@@ -449,7 +458,7 @@ async function handle(req, res) {
     return send(res, 405, { error: 'Method not allowed' });
   }
 
-  if (req.method === 'POST' && url.pathname === '/escalations/claim') return send(res, 200, { due: claimEscalations() });
+  if (req.method === 'POST' && url.pathname === '/escalations/claim') return send(res, 200, { due: claimEscalations(url.searchParams.get('reminders') === '1') });
 
   if (parts[0] !== 'andon') return send(res, 404, { error: 'Not found' });
 
@@ -521,7 +530,7 @@ async function handle(req, res) {
     if (parts[2] === 'close') return send(res, 200, closeAndon(andon, b));
     if (parts[2] === 'notified') {
       const level = Number(b.level);
-      if (![1, 2, 3].includes(level)) return send(res, 400, { error: 'level harus 1, 2, atau 3' });
+      if (![1, 2, 3, 4].includes(level)) return send(res, 400, { error: 'level harus 1, 2, 3, atau 4' });
       if (b.ok !== true) leases.delete(`${andon.id}:${level}`); // gagal: coba lagi di pengecekan berikutnya
       if (b.ok === true && andon.notified && !andon.notified[level]) {
         andon.notified[level] = new Date().toISOString();
@@ -621,6 +630,7 @@ function voiceText(a, level) {
 }
 function voiceBody(a, level) {
   const where = `${a.line}, ${a.station}. Masalah: ${a.problem}.`;
+  if (level === 4) return `Pengingat. Andon di ${where} Sudah direspon, tetapi belum selesai. Supervisor, mohon cek ke lokasi.`;
   if (a.danger) return `Andon di ${where} Team Leader, Supervisor, dan Manager, segera ke lokasi.`;
   if (level === 3) return `Perhatian Manager Produksi! Eskalasi level tiga. Andon di ${where} Belum direspon lebih dari dua menit. Line berisiko berhenti.`;
   if (level === 2) return `Perhatian Supervisor! Eskalasi level dua. Andon di ${where} Belum direspon lebih dari satu menit.`;
@@ -659,7 +669,7 @@ function pcmToOgg(pcm) {
 // cache PCM per andon & level: Telegram dan dashboard memakai suara yang sama, Gemini cukup dipanggil sekali
 const pcmCache = new Map();
 function voicePcm(andon, level) {
-  const key = `${andon.id}:${andon.danger ? 'bahaya' : level}`; // andon bahaya: satu pengumuman untuk semua level
+  const key = `${andon.id}:${andon.danger && level !== 4 ? 'bahaya' : level}`; // andon bahaya: satu pengumuman untuk L1-L3
   if (!pcmCache.has(key)) {
     const job = tts(voiceText(andon, level));
     job.catch(() => pcmCache.delete(key));
@@ -683,7 +693,7 @@ async function sendVoice(andon, level, chatId) {
   const ogg = await pcmToOgg(await voicePcm(andon, level));
   const form = new FormData();
   form.append('chat_id', String(chatId));
-  form.append('caption', `${andon.danger ? '⚠️ BAHAYA — ' : '🔊 '}${andon.id} — L${level}`);
+  form.append('caption', `${andon.danger ? '⚠️ BAHAYA — ' : '🔊 '}${andon.id} — ${level === 4 ? 'Pengingat' : `L${level}`}`);
   form.append('voice', new Blob([ogg], { type: 'audio/ogg' }), `${andon.id}-L${level}.ogg`);
   const r = await (await fetch(`https://api.telegram.org/bot${TG_TOKEN}/sendVoice`, { method: 'POST', body: form })).json();
   if (!r.ok) throw new Error(`Telegram: ${r.description}`);
