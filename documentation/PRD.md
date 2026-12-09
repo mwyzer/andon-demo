@@ -79,7 +79,7 @@ Target pilot di bawah adalah usulan. Ukur baseline sebelum pilot dimulai.
 | P0-2 | ✅ **Penutupan kedua tidak menimpa yang pertama.** Sebelumnya, lewat API/dashboard, menutup andon `closed` mengganti waktu, nama, dan catatan. | Data penutupan pertama tetap; ada tes |
 | P0-3 | ✅ **Pengingat untuk andon `ack` yang tidak selesai.** Sebelumnya eskalasi berhenti total setelah "Saya ke lokasi", walau tidak ada yang datang. | Lewat batas waktu (15 menit; bahaya: 3 menit), penanggung jawab dan Supervisor diingatkan; tetap jalan setelah restart |
 | P0-4 | ✅ **Jeda eskalasi bisa diatur di satu tempat.** Sebelumnya angka 1 menit tersebar di n8n, API, dashboard, dan teks suara. | Jeda L2/L3 diatur lewat `.env` dan semua bagian mengikutinya |
-| P0-5 | **Pemantauan dari luar PC.** Jika PC mati, tidak ada yang memberi tahu. | Admin mendapat peringatan ≤ 5 menit setelah PC, n8n, atau API mati; `backup.ok = false` juga memicu peringatan |
+| P0-5 | **Pemantauan dari luar PC.** Workflow sudah dibuat (Healthchecks.io); tinggal akun, `HEALTHCHECK_URL`, dan uji B6. | Admin mendapat peringatan ≤ 5 menit setelah PC, n8n, atau API mati; `backup.ok = false` juga memicu peringatan |
 | P0-6 | **Prosedur manual saat sistem mati.** | Satu halaman di tiap station, sudah dilatih |
 | P0-7 | **Uji lapangan** ([checklist](UJI-LAPANGAN.md)). | Skenario A, B, C, BAHAYA, restart n8n, internet putus, dan restore lulus di perangkat pilot |
 

@@ -12,7 +12,7 @@ Checklist sebelum pilot, untuk kebutuhan P0-7 di [PRD.md](PRD.md). Jalankan di P
 - [ ] Siapkan cara memanggil bantuan secara manual selama pengujian.
 - [ ] `node --test` lulus.
 - [ ] `docker compose ps` menunjukkan `n8n` dan `mock-api` berjalan.
-- [ ] Keempat workflow n8n aktif, termasuk *Andon Pemulihan Eskalasi*.
+- [ ] Kelima workflow n8n aktif, termasuk *Andon Pemulihan Eskalasi*.
 - [ ] Di `http://localhost:3000/health`: `telegramButtons`, `webhookToken`, dan `backup.ok` bernilai `true`; `voice` juga `true` jika pesan suara dipakai.
 - [ ] Tablet bisa membuka `http://<IP-PC>:3000/operator`; TV membuka dashboard dengan suara aktif.
 
@@ -39,6 +39,7 @@ Tulis "UJI COBA" di kolom **Masalah lain** untuk setiap andon biasa. Tutup semua
 | B3 | `docker compose stop mock-api`, lalu tarik andon dari panel yang sudah terbuka | Panel menampilkan **gagal**. Nyalakan lagi: `docker compose start mock-api` | |
 | B4 | Putuskan internet PC (jaringan lokal tetap hidup), tarik andon, tunggu 3 menit, sambungkan lagi | Andon tetap muncul dan berbunyi di dashboard; notifikasi Telegram menyusul setelah tersambung | |
 | B5 | Restart PC | Sistem kembali berjalan; catat apakah perlu login Windows atau membuka Docker secara manual | |
+| B6 | `docker compose stop n8n` selama 5 menit, nyalakan lagi; ulangi dengan `mock-api` | Admin mendapat peringatan Healthchecks.io ≤ 5 menit, lalu kabar pulih setelah dinyalakan | |
 
 ## C. Data & laporan
 

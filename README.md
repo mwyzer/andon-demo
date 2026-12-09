@@ -20,7 +20,7 @@ Status Andon: `open` (belum direspon) → `ack` (Leader menuju lokasi, eskalasi 
 - **Andon bahaya** (dari tombol BAHAYA atau kata kunci api, asap, cedera, dll.): L1, L2, dan L3 dikirim berturut-turut tanpa menunggu jeda.
 - **Sudah direspon tetapi belum ditutup**: setelah 15 menit (bahaya: 3 menit), satu pengingat ⏰ dikirim ke Leader, PIC, dan Supervisor, ditambah Manager untuk andon bahaya. Dikirim oleh workflow *Andon Pemulihan Eskalasi*, jadi tetap jalan setelah restart.
 - **n8n / PC restart di tengah eskalasi**: workflow *Andon Pemulihan Eskalasi* mengecek setiap 30 detik dan mengirim level yang belum terkirim (bertanda 🔁) selama andon masih `open`. Level yang gagal karena Telegram terputus juga dikirim ulang. Dalam kasus langka pesan bisa dobel; itu lebih aman daripada hilang.
-- **Batasan**: selama PC, Docker, atau n8n mati, tidak ada notifikasi yang terkirim dan andon baru tidak bisa ditarik (panel menampilkan gagal). Siapkan prosedur manual.
+- **Batasan**: selama PC, Docker, atau n8n mati, tidak ada notifikasi yang terkirim dan andon baru tidak bisa ditarik (panel menampilkan gagal). [Pemantauan dari luar](#pemantauan-dari-luar) memberi tahu admin, tetapi tidak menggantikan andon. Siapkan prosedur manual.
 
 ## Stack
 
@@ -61,6 +61,7 @@ docker compose ps
 | `ANDON_WEBHOOK_TOKEN` | Token rahasia webhook Andon (header `X-Andon-Token`). Kosong = webhook terbuka. |
 | `ANDON_API_TOKEN` | **Wajib.** Token n8n & skrip ke API Andon (header `X-Api-Token`). |
 | `ANDON_PIN` | **Wajib.** PIN untuk merespon/menutup andon & input produksi di dashboard, cukup sekali per perangkat. |
+| `HEALTHCHECK_URL` | Opsional: Ping URL Healthchecks.io. Kosong = tanpa pemantauan dari luar. |
 | `ESC_L2_MIN` / `ESC_L3_MIN` | Opsional: menit sejak andon ditarik sampai eskalasi ke L2 / L3. Default 1 dan 2× L2. Berlaku untuk andon baru; tidak berlaku untuk andon bahaya. |
 | `ACK_REMIND_MIN` / `ACK_REMIND_DANGER_MIN` | Opsional: menit sampai pengingat andon yang belum ditutup. Default 15 dan 3. |
 | `N8N_BIND` / `ANDON_BIND` | Opsional: alamat port. Default `127.0.0.1` (n8n) dan `0.0.0.0` (dashboard & panel operator). |
@@ -72,7 +73,7 @@ docker compose ps
 1. **Telegram**: buat credential *Telegram API* di n8n dengan token bot.
 2. **Gemini** (untuk laporan shift): buat API key di <https://aistudio.google.com/apikey> → credential *Google Gemini(PaLM) Api*.
 3. **Import workflow**:
-   - Pertama kali: menu ⋯ → *Import from File* → ketiga file `n8n-*.json`, pilih credential di node Telegram/Gemini, lalu publish/aktifkan.
+   - Pertama kali: menu ⋯ → *Import from File* → semua file `n8n-*.json`, pilih credential di node Telegram/Gemini, lalu publish/aktifkan.
    - Update berikutnya: `.\deploy-workflows.ps1`. Script ini meng-import semua `n8n-*.json`, **mempertahankan credential** yang sudah dipilih, mengaktifkan workflow, lalu me-restart n8n.
 
 ## Skenario demo
@@ -186,6 +187,17 @@ Data andon dan produksi otomatis disalin ke folder `backups\` di PC ini (di luar
 - Folder default masih satu disk dengan PC. Isi `BACKUP_DIR` di `.env` dengan folder di disk lain atau yang tersinkron, lalu `docker compose up -d`.
 - Status backup: `backup.ok` di `http://localhost:3000/health`.
 - Tidak termasuk: `.env` dan credential n8n. Simpan terpisah di tempat aman.
+
+## Pemantauan dari luar
+
+Workflow *Andon Pemantauan Sistem* mengecek API tiap 1 menit, lalu mengirim ping ke [Healthchecks.io](https://healthchecks.io). Admin diberi tahu dalam ±4 menit jika ping berhenti (PC, Docker, n8n, atau internet mati), dan dalam ±2 menit jika API mati atau backup gagal. Yang dikirim hanya status sistem, tanpa data andon.
+
+1. Buat akun dan *check* baru: **Period 1 minute**, **Grace 3 minutes**.
+2. Di *Integrations*, hubungkan Telegram atau email admin, lalu kirim notifikasi tes.
+3. Salin *Ping URL* (`https://hc-ping.com/...`) ke `HEALTHCHECK_URL` di `.env`.
+4. Jalankan `docker compose up -d`, lalu `.\deploy-workflows.ps1`. Status check harus menjadi hijau (*up*).
+
+Saat PC sengaja dimatikan, *pause* check-nya; ping berikutnya mengaktifkannya lagi. Pemantauan ini tidak mendeteksi workflow eskalasi yang dinonaktifkan atau token bot Telegram yang salah.
 
 ## Tes otomatis
 
