@@ -188,6 +188,12 @@ Data andon dan produksi otomatis disalin ke folder `backups\` di PC ini (di luar
 - Status backup: `backup.ok` di `http://localhost:3000/health`.
 - Tidak termasuk: `.env` dan credential n8n. Simpan terpisah di tempat aman.
 
+## Pemantauan dari PC ini
+
+`.\cek-sistem.ps1 -Install` mengecek API, n8n, dan backup tiap 1 menit lewat Task Scheduler. Setelah 3 kali gagal berturut-turut, pesan dikirim ke `TELEGRAM_CHAT_ID`, lalu sekali lagi saat pulih. Hentikan dengan `.\cek-sistem.ps1 -Uninstall`.
+
+Hanya berjalan selama user login. **PC mati atau internet putus tidak terdeteksi**; untuk itu pakai pemantauan dari luar di bawah.
+
 ## Pemantauan dari luar
 
 Workflow *Andon Pemantauan Sistem* mengecek API tiap 1 menit, lalu mengirim ping ke [Healthchecks.io](https://healthchecks.io). Admin diberi tahu dalam ±4 menit jika ping berhenti (PC, Docker, n8n, atau internet mati), dan dalam ±2 menit jika API mati atau backup gagal. Yang dikirim hanya status sistem, tanpa data andon.
