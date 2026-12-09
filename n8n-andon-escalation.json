@@ -708,7 +708,7 @@
         "url": "={{ $('Config').first().json.apiBase }}/andon/{{ $('Simpan Andon (API)').first().json.id }}/notified",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ level: 1, ok: $json.ok === true }) }}",
+        "jsonBody": "={{ JSON.stringify({ level: 1, ok: $json.ok === true, to: $itemIndex === 0 ? 'leader' : 'pic', need: ['leader', 'pic'].slice(0, $('Daftar Penerima L1').all().length) }) }}",
         "options": {
           "timeout": 3000
         },

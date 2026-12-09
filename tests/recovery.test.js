@@ -74,6 +74,27 @@ test('pengingat: andon ack yang belum ditutup, 15 menit (bahaya 3 menit), sekali
   assert.deepEqual(await remind(), [`${biasa}:4`], 'terkirim tidak diulang, gagal diulang, juga setelah restart');
 });
 
+test('per penerima: level selesai setelah semua dapat; hanya yang gagal diulang, juga setelah restart', async () => {
+  const id = await pull(45), need = ['leader', 'pic'];
+  assert.deepEqual(await claim(), [`${id}:1`]);
+  await post(`/andon/${id}/notified`, { level: 1, ok: false, to: 'pic', need });
+  await post(`/andon/${id}/notified`, { level: 1, ok: true, to: 'leader', need });
+  await stop();
+  await start();
+  const { due } = await post('/escalations/claim');
+  assert.deepEqual(due.map((d) => [d.level, d.sentTo]), [[1, { 1: ['leader'] }]]);
+  const a = await post(`/andon/${id}/notified`, { level: 1, ok: true, to: 'pic', need });
+  assert.ok(a.notified[1]);
+});
+
+test('workflow eskalasi: Catat L1 menyebut penerima yang benar', () => {
+  const wf = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'n8n-andon-escalation.json'), 'utf8'));
+  const expr = wf.nodes.find((x) => x.name === 'Catat L1').parameters.jsonBody.slice(3, -2);
+  const body = (i, n) => JSON.parse(new Function('$', '$json', '$itemIndex', 'return ' + expr)(() => ({ all: () => Array(n) }), { ok: true }, i));
+  assert.deepEqual(body(0, 1), { level: 1, ok: true, to: 'leader', need: ['leader'] });
+  assert.deepEqual(body(1, 2), { level: 1, ok: true, to: 'pic', need: ['leader', 'pic'] });
+});
+
 test('pesan pengingat: Leader, PIC & Supervisor; Manager hanya jika bahaya', () => {
   const wf = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'n8n-andon-recovery.json'), 'utf8'));
   const code = wf.nodes.find((x) => x.name === 'Siapkan Pesan').parameters.jsCode;
@@ -86,6 +107,8 @@ test('pesan pengingat: Leader, PIC & Supervisor; Manager hanya jika bahaya', () 
   assert.equal(biasa[0].ackData, 'noop');
   assert.deepEqual(run({ level: 4, danger: true }).map((i) => i.chat), ['L', 'M', 'S', 'G']);
   assert.equal(run({ level: 4, danger: true }, { TELEGRAM_CHAT_ID: 'L' }).length, 1, 'chat yang sama hanya sekali');
+  assert.deepEqual(run({ level: 4, sentTo: { 4: ['leader', 'pic'] } }).map((i) => [i.chat, i.to, i.need]), [['S', 'supervisor', ['leader', 'pic', 'supervisor']]]);
+  assert.deepEqual([1, 2, 3].map((level) => run({ level }).map((i) => i.to)), [['leader', 'pic'], ['supervisor'], ['manager']]);
   const [l2] = run({ level: 2 });
   assert.equal(l2.ackData, 'ack:ANDON-0001');
   assert.match(l2.text, /BELUM direspon/);
