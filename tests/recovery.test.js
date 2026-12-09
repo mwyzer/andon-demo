@@ -54,6 +54,43 @@ test('bahaya: semua level langsung dan didahulukan', async () => {
   assert.deepEqual(await claim(), [`${bahaya}:1`, `${bahaya}:2`, `${bahaya}:3`, `${biasa}:1`]);
 });
 
+test('pengingat: andon ack yang belum ditutup, 15 menit (bahaya 3 menit), sekali saja', async () => {
+  const remind = async () => (await post('/escalations/claim?reminders=1')).due.map((d) => `${d.id}:${d.level}`);
+  const ack = async (min, extra) => {
+    const id = await pull(min * 60 + 10, extra);
+    await post(`/andon/${id}/ack`, { ackAt: new Date(Date.now() - min * 60000).toISOString() });
+    return id;
+  };
+  await ack(14);
+  await ack(2, { danger: true });
+  const biasa = await ack(16), bahaya = await ack(4, { danger: true });
+  await post(`/andon/${await ack(60)}/close`);
+  assert.deepEqual(await claim(), [], 'workflow lama tidak menerima level 4');
+  assert.deepEqual(await remind(), [`${bahaya}:4`, `${biasa}:4`]);
+  await post(`/andon/${bahaya}/notified`, { level: 4, ok: true });
+  await post(`/andon/${biasa}/notified`, { level: 4, ok: false });
+  await stop();
+  await start();
+  assert.deepEqual(await remind(), [`${biasa}:4`], 'terkirim tidak diulang, gagal diulang, juga setelah restart');
+});
+
+test('pesan pengingat: Leader, PIC & Supervisor; Manager hanya jika bahaya', () => {
+  const wf = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'n8n-andon-recovery.json'), 'utf8'));
+  const code = wf.nodes.find((x) => x.name === 'Siapkan Pesan').parameters.jsCode;
+  const DateTime = { fromISO: (t) => ({ setZone: () => ({ toFormat: () => t }) }) };
+  const env = { TELEGRAM_CHAT_ID: 'L', TELEGRAM_CHAT_ID_MACHINE: 'M', TELEGRAM_CHAT_ID_SUPERVISOR: 'S', TELEGRAM_CHAT_ID_MANAGER: 'G' };
+  const run = (a, e = env) => new Function('$input', '$env', 'DateTime', code)({ first: () => ({ json: { due: [{ id: 'ANDON-0001', category: 'Machine', ackBy: 'Andi', ...a }] } }) }, e, DateTime).map((i) => i.json);
+  const biasa = run({ level: 4 });
+  assert.deepEqual(biasa.map((i) => i.chat), ['L', 'M', 'S']);
+  assert.match(biasa[0].text, /BELUM SELESAI[\s\S]*Direspon Andi/);
+  assert.equal(biasa[0].ackData, 'noop');
+  assert.deepEqual(run({ level: 4, danger: true }).map((i) => i.chat), ['L', 'M', 'S', 'G']);
+  assert.equal(run({ level: 4, danger: true }, { TELEGRAM_CHAT_ID: 'L' }).length, 1, 'chat yang sama hanya sekali');
+  const [l2] = run({ level: 2 });
+  assert.equal(l2.ackData, 'ack:ANDON-0001');
+  assert.match(l2.text, /BELUM direspon/);
+});
+
 test('ack, closed, dan data seed tidak dieskalasi', async () => {
   await post(`/andon/${await pull(500)}/ack`);
   await post(`/andon/${await pull(500)}/close`);
