@@ -299,7 +299,7 @@ function restoreBackup(name) {
 }
 
 // ---------- Pemulihan eskalasi ----------
-// Alur utama ada di n8n, tetapi jeda 1 menitnya hilang jika n8n restart. andon.notified mencatat level yang
+// Alur utama ada di n8n, tetapi jedanya bisa hilang jika n8n restart. andon.notified mencatat level yang
 // sudah terkirim; level yang lewat jadwal + GRACE diambil workflow pemulihan lewat /escalations/claim.
 // Andon tanpa notified (seed, data lama) tidak ikut, supaya tidak memicu notifikasi.
 const GRACE_MS = 30000; // beri waktu alur utama selesai mengirim, supaya tidak dobel
@@ -312,6 +312,14 @@ const minutes = (v, fallback) => (Number(v) > 0 ? Number(v) : fallback);
 const ACK_REMIND_MIN = minutes(process.env.ACK_REMIND_MIN, 15);
 const ACK_REMIND_DANGER_MIN = minutes(process.env.ACK_REMIND_DANGER_MIN, 3);
 
+// Jeda eskalasi (menit sejak andon ditarik). Disalin ke setiap andon (escMin) saat dibuat; n8n, dashboard,
+// dan teks suara membacanya dari sana, jadi mengubah .env tidak mengganggu andon yang sedang berjalan.
+const l2Min = minutes(process.env.ESC_L2_MIN, 1);
+const l3Min = minutes(process.env.ESC_L3_MIN, l2Min * 2);
+if (l3Min <= l2Min) console.warn(`PERINGATAN: ESC_L3_MIN harus lebih besar dari ESC_L2_MIN; dipakai ${l2Min * 2} menit`);
+const ESC_MIN = { l2: l2Min, l3: l3Min > l2Min ? l3Min : l2Min * 2 };
+const escMin = (a) => a.escMin || { l2: 1, l3: 2 }; // andon lama dibuat dengan jeda 1 & 2 menit
+
 function claimEscalations(reminders, now = Date.now()) {
   for (const [k, t] of leases) if (now - t >= LEASE_MS) leases.delete(k);
   const due = [];
@@ -321,7 +329,7 @@ function claimEscalations(reminders, now = Date.now()) {
     for (const level of a.status === 'ack' ? [4] : [1, 2, 3]) {
       const dueAt = level === 4
         ? Date.parse(a.ackAt) + remindMin * 60000
-        : Date.parse(a.createdAt) + (a.danger ? 0 : (level - 1) * 60000) + GRACE_MS;
+        : Date.parse(a.createdAt) + (a.danger || level === 1 ? 0 : escMin(a)[`l${level}`] * 60000) + GRACE_MS;
       const key = `${a.id}:${level}`;
       if (a.notified[level] || now < dueAt || leases.has(key)) continue;
       leases.set(key, now);
@@ -491,6 +499,7 @@ async function handle(req, res) {
         category,
         pic: PIC[category] || 'Team Leader',
         danger: b.danger === true || isDanger(problem), // tombol BAHAYA atau kata kunci
+        escMin: ESC_MIN,
         status: 'open',
         createdAt: b.createdAt || new Date().toISOString(), // createdAt opsional: untuk seed data demo
         ackAt: null,
@@ -632,8 +641,8 @@ function voiceBody(a, level) {
   const where = `${a.line}, ${a.station}. Masalah: ${a.problem}.`;
   if (level === 4) return `Pengingat. Andon di ${where} Sudah direspon, tetapi belum selesai. Supervisor, mohon cek ke lokasi.`;
   if (a.danger) return `Andon di ${where} Team Leader, Supervisor, dan Manager, segera ke lokasi.`;
-  if (level === 3) return `Perhatian Manager Produksi! Eskalasi level tiga. Andon di ${where} Belum direspon lebih dari dua menit. Line berisiko berhenti.`;
-  if (level === 2) return `Perhatian Supervisor! Eskalasi level dua. Andon di ${where} Belum direspon lebih dari satu menit.`;
+  if (level === 3) return `Perhatian Manager Produksi! Eskalasi level tiga. Andon di ${where} Belum direspon lebih dari ${escMin(a).l3} menit. Line berisiko berhenti.`;
+  if (level === 2) return `Perhatian Supervisor! Eskalasi level dua. Andon di ${where} Belum direspon lebih dari ${escMin(a).l2} menit.`;
   return `Perhatian! Andon di ${where} Kategori ${a.category}. ${a.pic} dan Team Leader, segera ke lokasi.`;
 }
 

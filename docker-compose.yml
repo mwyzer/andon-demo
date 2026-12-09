@@ -20,6 +20,7 @@ services:
       - TELEGRAM_CHAT_ID_MAN=${TELEGRAM_CHAT_ID_MAN:-}
       - ANDON_WEBHOOK_TOKEN=${ANDON_WEBHOOK_TOKEN:-}
       - ANDON_API_TOKEN=${ANDON_API_TOKEN:?isi ANDON_API_TOKEN di .env}
+      - HEALTHCHECK_URL=${HEALTHCHECK_URL:-}
     volumes:
       - n8n_data:/home/node/.n8n
     restart: unless-stopped
@@ -42,6 +43,8 @@ services:
       - TELEGRAM_BOT_TOKEN=${TELEGRAM_BOT_TOKEN:-}
       - ANDON_API_TOKEN=${ANDON_API_TOKEN:?isi ANDON_API_TOKEN di .env}
       - ANDON_PIN=${ANDON_PIN:?isi ANDON_PIN di .env}
+      - ESC_L2_MIN=${ESC_L2_MIN:-}
+      - ESC_L3_MIN=${ESC_L3_MIN:-}
       - ACK_REMIND_MIN=${ACK_REMIND_MIN:-}
       - ACK_REMIND_DANGER_MIN=${ACK_REMIND_DANGER_MIN:-}
       - ANDON_WEBHOOK_TOKEN=${ANDON_WEBHOOK_TOKEN:-}

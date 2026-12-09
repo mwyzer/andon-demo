@@ -1,0 +1,129 @@
+{
+  "name": "Andon Pemantauan Sistem",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 1
+            }
+          ]
+        }
+      },
+      "id": "h1",
+      "name": "Setiap 1 menit",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "url": "http://mock-api:3000/health",
+        "options": {
+          "timeout": 5000
+        }
+      },
+      "id": "h2",
+      "name": "Cek API Andon",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        220,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Hanya status sistem yang dikirim ke luar; tidak ada data andon.\nconst base = String($env.HEALTHCHECK_URL || '').trim().replace(/\\/+$/, '');\nif (!base) return []; // pemantauan tidak dipakai\nconst h = $input.first().json;\nconst masalah = h.ok !== true ? 'API Andon tidak merespon' : h.backup && h.backup.ok === false ? 'Backup gagal, cek folder backup' : '';\nreturn [{ json: { url: masalah ? base + '/fail' : base, pesan: masalah || 'OK' } }];"
+      },
+      "id": "h3",
+      "name": "Nilai Status",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.url }}",
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "text/plain",
+        "body": "={{ $json.pesan }}",
+        "options": {
+          "timeout": 10000,
+          "response": {
+            "response": {
+              "responseFormat": "text"
+            }
+          }
+        }
+      },
+      "id": "h4",
+      "name": "Ping Healthchecks.io",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        660,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueRegularOutput"
+    }
+  ],
+  "connections": {
+    "Setiap 1 menit": {
+      "main": [
+        [
+          {
+            "node": "Cek API Andon",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cek API Andon": {
+      "main": [
+        [
+          {
+            "node": "Nilai Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Nilai Status": {
+      "main": [
+        [
+          {
+            "node": "Ping Healthchecks.io",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Jakarta",
+    "saveDataSuccessExecution": "none"
+  }
+}

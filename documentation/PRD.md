@@ -52,7 +52,7 @@ Target pilot di bawah adalah usulan. Ukur baseline sebelum pilot dimulai.
 | --- | --- |
 | Tarik andon | Pilih line, station, dan masalah; kategori 4M dan PIC terisi otomatis dari kata kunci |
 | Bahaya | Tombol BAHAYA atau kata kunci; L1, L2, dan L3 dikirim berturut-turut tanpa jeda 1 menit |
-| Eskalasi | L1 langsung, L2 setelah 1 menit, L3 setelah 2 menit; berhenti saat direspon |
+| Eskalasi | L1 langsung, L2 setelah 1 menit, L3 setelah 2 menit (bisa diatur); berhenti saat direspon |
 | Respon | Tombol "Saya ke lokasi" dan "Tangani", catatan tindakan lewat balasan Telegram |
 | Suara | Pesan suara Telegram, beep, sirene, dan pengumuman di dashboard |
 | Dashboard | Live, Analisis, OEE, Riwayat, ekspor CSV, Mode TV |
@@ -78,8 +78,8 @@ Target pilot di bawah adalah usulan. Ukur baseline sebelum pilot dimulai.
 | P0-1 | ✅ **ID andon tidak dipakai ulang setelah reset.** Sebelumnya nomor kembali ke `ANDON-0001`, sehingga tombol Telegram lama bisa menutup andon baru dan cache suara bisa mengumumkan lokasi lama. | Setelah reset, tombol dan suara lama tidak pernah mengenai andon baru; ada tes |
 | P0-2 | ✅ **Penutupan kedua tidak menimpa yang pertama.** Sebelumnya, lewat API/dashboard, menutup andon `closed` mengganti waktu, nama, dan catatan. | Data penutupan pertama tetap; ada tes |
 | P0-3 | ✅ **Pengingat untuk andon `ack` yang tidak selesai.** Sebelumnya eskalasi berhenti total setelah "Saya ke lokasi", walau tidak ada yang datang. | Lewat batas waktu (15 menit; bahaya: 3 menit), penanggung jawab dan Supervisor diingatkan; tetap jalan setelah restart |
-| P0-4 | **Jeda eskalasi bisa diatur di satu tempat.** Angka 1 menit tersebar di n8n, API, dashboard, dan teks suara. | Jeda L2/L3 diatur lewat `.env` dan semua bagian mengikutinya |
-| P0-5 | **Pemantauan dari luar PC.** Jika PC mati, tidak ada yang memberi tahu. | Admin mendapat peringatan ≤ 5 menit setelah PC, n8n, atau API mati; `backup.ok = false` juga memicu peringatan |
+| P0-4 | ✅ **Jeda eskalasi bisa diatur di satu tempat.** Sebelumnya angka 1 menit tersebar di n8n, API, dashboard, dan teks suara. | Jeda L2/L3 diatur lewat `.env` dan semua bagian mengikutinya |
+| P0-5 | **Pemantauan dari luar PC.** Workflow sudah dibuat (Healthchecks.io); tinggal akun, `HEALTHCHECK_URL`, dan uji B6. | Admin mendapat peringatan ≤ 5 menit setelah PC, n8n, atau API mati; `backup.ok = false` juga memicu peringatan |
 | P0-6 | **Prosedur manual saat sistem mati.** | Satu halaman di tiap station, sudah dilatih |
 | P0-7 | **Uji lapangan** ([checklist](UJI-LAPANGAN.md)). | Skenario A, B, C, BAHAYA, restart n8n, internet putus, dan restore lulus di perangkat pilot |
 
