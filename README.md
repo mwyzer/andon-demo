@@ -19,7 +19,7 @@ Status Andon: `open` (belum direspon) → `ack` (Leader menuju lokasi, eskalasi 
 - **Status tidak bisa dicek**: dianggap belum direspon, jadi eskalasi tetap jalan.
 - **Andon bahaya** (dari tombol BAHAYA atau kata kunci api, asap, cedera, dll.): L1, L2, dan L3 dikirim berturut-turut tanpa menunggu jeda.
 - **Sudah direspon tetapi belum ditutup**: setelah 15 menit (bahaya: 3 menit), satu pengingat ⏰ dikirim ke Leader, PIC, dan Supervisor, ditambah Manager untuk andon bahaya. Dikirim oleh workflow *Andon Pemulihan Eskalasi*, jadi tetap jalan setelah restart.
-- **n8n / PC restart di tengah eskalasi**: workflow *Andon Pemulihan Eskalasi* mengecek setiap 30 detik dan mengirim level yang belum terkirim (bertanda 🔁) selama andon masih `open`. Level yang gagal karena Telegram terputus juga dikirim ulang. Dalam kasus langka pesan bisa dobel; itu lebih aman daripada hilang.
+- **n8n / PC restart di tengah eskalasi**: workflow *Andon Pemulihan Eskalasi* mengecek setiap 30 detik dan mengirim level yang belum terkirim (bertanda 🔁) selama andon masih `open`. Pesan yang gagal juga dikirim ulang, hanya ke penerima yang belum dapat. Jika chat ID salah, kegagalannya terlihat di `docker logs mock-api`. Dalam kasus langka pesan bisa dobel; itu lebih aman daripada hilang.
 - **Batasan**: selama PC, Docker, atau n8n mati, tidak ada notifikasi yang terkirim dan andon baru tidak bisa ditarik (panel menampilkan gagal). [Pemantauan dari luar](#pemantauan-dari-luar) memberi tahu admin, tetapi tidak menggantikan andon. Siapkan prosedur manual.
 
 ## Stack

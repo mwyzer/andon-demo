@@ -9,7 +9,8 @@
 //   POST /andon/:id/note     -> isi/ubah catatan tindakan {note}
 //   POST /andon/:id/voice    -> kirim pesan suara (Gemini TTS) ke Telegram {level: 1|2|3, chatId}; balas 202, proses di latar
 //   GET  /andon/:id/voice?level=1|2|3 -> pengumuman suara (WAV) untuk dashboard; di-cache per andon & level
-//   POST /andon/:id/notified -> catat notifikasi level yang terkirim {level: 1|2|3|4, ok: true}; 4 = pengingat belum selesai
+//   POST /andon/:id/notified -> catat notifikasi level yang terkirim {level: 1|2|3|4, ok: true, to, need}; 4 = pengingat belum selesai.
+//                               to = penerima pesan ini, need = semua penerima level itu; level selesai jika semuanya sudah dapat
 //   POST /escalations/claim  -> ambil eskalasi yang terlewat (dipakai workflow pemulihan); ?reminders=1: termasuk pengingat andon ack yang belum ditutup
 //   POST /andon/reset        -> hapus semua data andon & produksi (untuk demo)
 //   GET  /production         -> daftar hasil produksi
@@ -541,8 +542,15 @@ async function handle(req, res) {
       const level = Number(b.level);
       if (![1, 2, 3, 4].includes(level)) return send(res, 400, { error: 'level harus 1, 2, 3, atau 4' });
       if (b.ok !== true) leases.delete(`${andon.id}:${level}`); // gagal: coba lagi di pengecekan berikutnya
+      if (b.ok !== true) console.error(`Notifikasi ${andon.id} L${level} gagal ke ${clip(b.to, 'penerima')}. Cek chat ID di .env.`);
       if (b.ok === true && andon.notified && !andon.notified[level]) {
-        andon.notified[level] = new Date().toISOString();
+        let done = true;
+        if (b.to && Array.isArray(b.need)) {
+          const sent = ((andon.sentTo ||= {})[level] ||= []); // nama peran, bukan chat ID: GET /andon terbuka
+          if (!sent.includes(b.to)) sent.push(clip(b.to));
+          done = b.need.every((x) => sent.includes(x));
+        }
+        if (done) andon.notified[level] = new Date().toISOString();
         save();
       }
       return send(res, 200, andon);
