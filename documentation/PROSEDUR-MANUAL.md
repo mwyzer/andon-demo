@@ -23,13 +23,13 @@ Sistem andon membantu memberi tahu, tetapi **tidak menggantikan alarm kebakaran 
 
 Tanda sistem mati:
 - Panel operator menampilkan **✖ Gagal** atau tidak bisa dibuka.
-- Tidak ada Leader yang datang dalam ____ menit setelah andon ditarik.
+- Tidak ada Leader yang datang dalam 5 menit setelah andon ditarik.
 
 Langkah:
 
 1. Panggil Team Leader lewat **____________________** (radio channel / ext. / HP).
-2. Tidak ada jawaban dalam ____ menit: panggil Supervisor di ____________________.
-3. Masih tidak ada jawaban dalam ____ menit: panggil Manager Produksi di ____________________.
+2. Tidak ada jawaban dalam 5 menit: panggil Supervisor di ____________________.
+3. Masih tidak ada jawaban dalam 5 menit: panggil Manager Produksi di ____________________.
 4. Isi **Formulir Andon Manual** di station: jam tarik, masalah, nama Anda.
 
 | Peran | Shift 1 (07–15) | Shift 2 (15–23) | Shift 3 (23–07) |
